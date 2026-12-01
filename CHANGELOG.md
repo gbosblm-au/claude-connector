@@ -21,5 +21,5 @@ sentence passed a 50-char limit because a boundary had been found).
 
 22 tests, mutation-tested three ways. Connector 643/643.
 
-Full detail in CHANGELOG-v13.3.0.md.
+Full detail in CHANGELOG-v13.3.0.md. 
 
