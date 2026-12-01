@@ -54,6 +54,37 @@ A scanned PDF whose pages are single page-sized images is not an illustrated
 book: the block says so by name (routing.refused) and the image pass leaves
 it to the OCR correction layer.
 
+===========================================================================
+MARGIN (v13.46.0, WORK-ORDER-2026-11-30-02 A5)
+===========================================================================
+
+A PDF page carries text that is not the body: a running head, a page number,
+an arXiv stamp rotated up the left margin, a glossary term set beside the
+sentence that defines it. Read in reading order, PyMuPDF splices that text
+into the body lines it sits level with ("fuelling a paradigm shift ... token",
+"China2024"), and the stored body then holds it mid-sentence. Margin content
+is now MARKED here, at extraction, from the page geometry, and travels beside
+the body with its position, never inside it:
+
+    side     a line outside the body column (the column measured from the
+             page's own long lines), or rotated text outside it: the page is
+             read clipped to the column, so nothing beside it is spliced in
+    band     a short line in the top or bottom band of the page that recurs
+             on three or more pages (a running head), or a bare page number
+
+Each item is {text, kind, position: {page, region, bbox}}, on the chapter
+whose text holds that page (`margin`), or in `margin_unassigned` when no
+chapter does. Nothing is discarded: the margin is kept, beside the body. A
+page with no margin item is read exactly as before.
+
+v13.47.0 (WORK-ORDER-2026-12-01-01 R8): every payload states
+`margin_marking`, whether the margin was looked for: `extracted` for a PDF
+(the page geometry was read, so a book with no margin item had none) and
+`not_applicable_format` for EPUB, plain and pasted text (no page geometry, no
+margin to mark). Without it a stored book's empty margin reads "no margin
+content was found" even when nothing looked; the gateway records the marking
+as books.margin_marking.
+
 Usage:
     book_extract.py --path FILE [--format pdf|epub|txt] [--max-pages N]
                     [--images count|describe] [--image-max-bytes N]
@@ -225,6 +256,30 @@ MIN_CHAPTER_CHARS = 500
 # stray metadata rather than exactly zero.
 MIN_BOOK_CHARS = 200
 
+# v13.46.0 (WORK-ORDER-2026-11-30-02 A5): the margin geometry (judgement,
+# stated). The top and bottom bands are this share of the page height; a line
+# is beside the body column when it ends this many points left of the column
+# or starts this many right of it; the column is measured only from a page
+# with this many long lines; a band line is a running head when its text
+# (digits aside) recurs on this many pages.
+MARGIN_BAND_SHARE = 0.06
+MARGIN_SIDE_TOLERANCE = 12.0
+MARGIN_MIN_LONG_LINES = 5
+MARGIN_LONG_LINE_CHARS = 30
+MARGIN_HEAD_MIN_PAGES = 3
+MARGIN_BAND_LINE_MAX = 120
+
+# v13.47.0 (WORK-ORDER-2026-12-01-01 R8): the margin marking each format
+# carries. Only a PDF has page geometry to read a margin from.
+MARGIN_MARKING_BY_FORMAT = {"pdf": "extracted"}
+MARGIN_MARKING_NO_GEOMETRY = "not_applicable_format"
+
+
+def margin_marking_for(fmt):
+    """Whether this extraction looked for a margin. v13.47.0 (R8)."""
+    return MARGIN_MARKING_BY_FORMAT.get(fmt, MARGIN_MARKING_NO_GEOMETRY)
+MARGIN_ANCHOR_CHARS = 60
+
 
 @contextlib.contextmanager
 def protected_stdout():
@@ -353,13 +408,41 @@ def extract_pdf(path, max_pages=None, images=None):
 
     pages = []
     limit = len(doc) if max_pages is None else min(len(doc), max_pages)
+    # v13.46.0 (A5): the margin, from the page geometry, decided over the
+    # whole document first (a running head is a line that recurs on pages).
+    geometry = [page_geometry(doc[index]) for index in range(limit)]
+    heads = recurring_band_keys(geometry)
+    margin_items = []
     for index in range(limit):
         # sort=True asks PyMuPDF for reading order rather than the order shapes
         # happen to appear in the file. Section 5.3 requires logical reading
         # order for screen-reader compatibility, and a two-column page in file
         # order interleaves the columns line by line.
-        raw = doc[index].get_text("text", sort=True)
+        g = geometry[index]
+        clip = g["clip"]
+        if clip is not None:
+            # v13.46.0 (A5): something sits beside the body column, so the
+            # page is read clipped to the column and nothing is spliced in.
+            raw = doc[index].get_text("text", sort=True, clip=fitz.Rect(*clip))
+        else:
+            raw = doc[index].get_text("text", sort=True)
+        items = [dict(item, position=dict(item["position"], page=index + 1)) for item in g["side"]]
+        for item in g["band"]:
+            if is_page_number(item["text"]) or margin_key(item["text"]) in heads:
+                kind = "page_number" if is_page_number(item["text"]) else "running_head"
+                items.append({"text": item["text"], "kind": kind,
+                              "position": dict(item["position"], page=index + 1)})
+                raw = remove_line_once(raw, item["text"])
         pages.append(join_pdf_lines(raw))
+        # Two anchors per page: its opening characters, and characters from
+        # its middle (a page that opens with a heading the split turns into a
+        # chapter title does not hold its opening in the chapter's content).
+        text = pages[-1]
+        middle = len(text) // 2
+        anchors = [text[:MARGIN_ANCHOR_CHARS], text[middle:middle + MARGIN_ANCHOR_CHARS]]
+        for item in items:
+            item["anchors"] = anchors
+        margin_items.extend(items)
         if images is not None:
             images.pdf_page(fitz, doc, index, pages[-1])
 
@@ -379,7 +462,105 @@ def extract_pdf(path, max_pages=None, images=None):
              "a scan. OCR is deliberately out of scope for v1.",
              pages=total_pages, extracted_chars=len(body.strip()))
 
-    return strip_nul(body), {"pages": total_pages, "pages_read": limit}
+    meta = {"pages": total_pages, "pages_read": limit}
+    if margin_items:
+        meta["margin_items"] = margin_items
+    return strip_nul(body), meta
+
+
+def page_geometry(page):
+    """The margin candidates of one PDF page, from its geometry. v13.46.0 (A5).
+
+    Returns side items (outside the body column, or rotated text outside it),
+    band candidates (short lines in the top or bottom band, decided across
+    pages by recurring_band_keys), and the clip rectangle to read the body
+    through when anything sits beside the column (None otherwise, so a page
+    with no side item is read exactly as before)."""
+    width, height = page.rect.width, page.rect.height
+    lines = []
+    for block in page.get_text("dict", sort=True).get("blocks", []):
+        for line in block.get("lines", []):
+            text = "".join(span.get("text", "") for span in line.get("spans", [])).strip()
+            if text:
+                direction = line.get("dir", (1.0, 0.0))
+                horizontal = abs(direction[0] - 1.0) < 1e-6 and abs(direction[1]) < 1e-6
+                lines.append({"text": text, "bbox": tuple(line["bbox"]), "horizontal": horizontal})
+    long_lines = [l for l in lines if l["horizontal"] and len(l["text"]) >= MARGIN_LONG_LINE_CHARS]
+    left = right = None
+    if len(long_lines) >= MARGIN_MIN_LONG_LINES:
+        starts = sorted(l["bbox"][0] for l in long_lines)
+        ends = sorted(l["bbox"][2] for l in long_lines)
+        left = starts[len(starts) // 10]
+        right = ends[(len(ends) * 9) // 10]
+    col_left = (left - MARGIN_SIDE_TOLERANCE) if left is not None else width * 0.12
+    col_right = (right + MARGIN_SIDE_TOLERANCE) if right is not None else width * 0.88
+    side, band = [], []
+    for l in lines:
+        x0, y0, x1, y1 = l["bbox"]
+        beside = x1 < col_left or x0 > col_right
+        if beside and (not l["horizontal"] or left is not None):
+            region = "left" if x1 < col_left else "right"
+            side.append({"text": l["text"], "kind": "rotated" if not l["horizontal"] else "marginal_term",
+                         "position": {"region": region, "bbox": [round(v, 1) for v in l["bbox"]]}})
+            continue
+        if l["horizontal"] and len(l["text"]) <= MARGIN_BAND_LINE_MAX and (
+                y1 <= height * MARGIN_BAND_SHARE or y0 >= height * (1 - MARGIN_BAND_SHARE)):
+            band.append({"text": l["text"],
+                         "position": {"region": "top" if y1 <= height * MARGIN_BAND_SHARE else "bottom",
+                                      "bbox": [round(v, 1) for v in l["bbox"]]}})
+    clip = (max(0.0, col_left), 0.0, min(width, col_right), height) if side else None
+    return {"side": side, "band": band, "clip": clip}
+
+
+def margin_key(text):
+    """A band line reduced for recurrence: lower case, digits and spacing removed."""
+    return re.sub(r"\s+", " ", re.sub(r"[0-9]+", " ", text.lower())).strip()
+
+
+def recurring_band_keys(geometry):
+    """The band-line keys that recur on MARGIN_HEAD_MIN_PAGES pages or more."""
+    pages_with = {}
+    for index, g in enumerate(geometry):
+        for key in {margin_key(item["text"]) for item in g["band"]}:
+            if len(re.sub(r"[^a-z]", "", key)) >= 3:
+                pages_with.setdefault(key, set()).add(index)
+    return {k for k, v in pages_with.items() if len(v) >= MARGIN_HEAD_MIN_PAGES}
+
+
+def is_page_number(text):
+    """A bare page number: an Arabic number, or a lower-case Roman numeral."""
+    return bool(re.fullmatch(r"\d{1,4}|[ivxlc]{1,6}", text.strip()))
+
+
+def remove_line_once(raw, text):
+    """The page text with the first line equal to `text` (stripped) removed."""
+    lines = raw.split("\n")
+    for i, line in enumerate(lines):
+        if line.strip() == text:
+            return "\n".join(lines[:i] + lines[i + 1:])
+    return raw
+
+
+def assign_margin(items, chapters):
+    """Each margin item on the chapter whose text holds its page, by the page's
+    opening characters or, failing those, characters from its middle; the
+    rest returned unassigned, never dropped. v13.46.0 (A5)."""
+    unassigned = []
+    for item in items:
+        anchors = [a for a in (item.pop("anchors", None) or []) if a and a.strip()]
+        home = None
+        for anchor in anchors:
+            for chapter in chapters:
+                if anchor in chapter.get("content", ""):
+                    home = chapter
+                    break
+            if home is not None:
+                break
+        if home is None:
+            unassigned.append(item)
+        else:
+            home.setdefault("margin", []).append(item)
+    return unassigned
 
 
 def strip_html(markup):
@@ -1367,6 +1548,8 @@ def run(args, out_stream):
     # heuristic. The heuristic remains for PDFs and plain text, which carry no
     # structure at all.
     spine = meta.pop("spine_sections", None) if isinstance(meta, dict) else None
+    # v13.46.0 (A5): the margin marked at extraction travels beside the body.
+    margin_items = meta.pop("margin_items", None) if isinstance(meta, dict) else None
 
     if args.headings:
         heading_report(body)
@@ -1439,11 +1622,22 @@ def run(args, out_stream):
         "char_count": len(body),
         "chapter_count": len(chapters),
         "source_meta": meta,
+        # v13.47.0 (R8): whether the margin was looked for, on every payload.
+        "margin_marking": margin_marking_for(fmt),
     }
     # v13.45.0: added only when asked for, so a run without --images writes
     # exactly the v13.44.0 payload.
     if images is not None:
         result["images"] = images.report(body, chapters)
+    # v13.46.0 (A5): each chapter's margin, and a count, only when the
+    # extraction marked any (a page with none reads exactly as before).
+    if margin_items:
+        unassigned = assign_margin(margin_items, chapters)
+        result["margin_unassigned"] = unassigned
+        result["margin_summary"] = {"items": len(margin_items),
+                                    "by_kind": {k: sum(1 for m in margin_items if m["kind"] == k)
+                                                for k in sorted({m["kind"] for m in margin_items})},
+                                    "unassigned": len(unassigned)}
 
     # ensure_ascii=False is load-bearing, not cosmetic. The default would emit
     # \\u escapes, and while json.loads reverses them exactly, Section 5.2 asks

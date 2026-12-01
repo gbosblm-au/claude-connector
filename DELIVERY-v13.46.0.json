@@ -1,0 +1,108 @@
+{
+ "version": "13.46.0",
+ "previous": "13.45.0",
+ "work_orders": [
+  "WORK-ORDER-2026-11-30-02 (best-in-class retrieval on the Tenax platform): the extractor half of A5, the margin as a typed region"
+ ],
+ "companion_release": "Gateway Service 2.395.0 (stores chapters.margin; text-level margin pass for extractions without geometry). ts-client-gateway 5.296.0 unchanged.",
+ "changed_files": {
+  "new": [
+   "src/tests/book-extract-margin.test.js",
+   "src/tests/fixtures/make_margin_books.py",
+   "scripts/verify-wo-2026-11-30-02-mutations.mjs",
+   "CHANGELOG-v13.46.0.md",
+   "DELIVERY-v13.46.0.json"
+  ],
+  "modified": [
+   "scripts/book_extract.py (page_geometry, margin_key, recurring_band_keys, is_page_number, remove_line_once, assign_margin; extract_pdf reads a page with side items clipped to the body column and removes recurring band lines; run() adds chapter margin, margin_unassigned and margin_summary only when a margin was found)",
+   "package.json (13.45.0 to 13.46.0; test:book-extract-margin script)",
+   "package-lock.json (root version 13.25.0 to 13.46.0: the lockfile's root version had not been moved since 13.25.0; no dependency entry changed)"
+  ]
+ },
+ "existing_tests_modified": [],
+ "not_shipped_on_purpose": [
+  "data/google-service-account.json (a private key; as noted since 13.38.0)",
+  "node_modules",
+  "__pycache__ files written by the test run"
+ ],
+ "byte_identity": "The 13.45.0 script and this one were run on illustrated.epub, stripped.epub, text_only.epub, born_digital.pdf, scanned.pdf (make_image_books.py) and plain.pdf (make_margin_books.py), without --images and with --images count and --images describe; the payloads' sha256 were identical in every case.",
+ "full_suite": {
+  "runner": "node --test --test-timeout 60000 src/tests/*.test.js (the Connector suite step of .github/workflows/ci.yml), plus each file in its own process for per-file counts; Python 3 with PyMuPDF installed on both runs",
+  "before": {
+   "artifact": "the attached claude-connector.zip (13.45.0), unmodified",
+   "files": 73,
+   "tests": 1392,
+   "pass": 1348,
+   "fail": 43,
+   "skipped": 1,
+   "cancelled": 0
+  },
+  "after": {
+   "artifact": "this tree (13.46.0)",
+   "files": 74,
+   "tests": 1397,
+   "pass": 1353,
+   "fail": 43,
+   "skipped": 1,
+   "cancelled": 0
+  },
+  "executed_delta": "+5, all in the new src/tests/book-extract-margin.test.js; every other file's executed, pass, fail and skip counts are identical before and after (per-file run)",
+  "net_new_failures": 0,
+  "baseline_red_carried": "43 failures present before and after, identical by name; none touches book_extract.py"
+ },
+ "pins": [
+  {
+   "mutation": "a running head or page number is marked but left in the body",
+   "reddens": true
+  },
+  {
+   "mutation": "a page with a side item is read unclipped (the stamp and the term stay in the body)",
+   "reddens": true
+  },
+  {
+   "mutation": "rotated text is not taken for the margin",
+   "reddens": true
+  },
+  {
+   "mutation": "the position carries no page",
+   "reddens": true
+  },
+  {
+   "mutation": "the working anchors ship in the payload",
+   "reddens": true
+  },
+  {
+   "mutation": "the summary does not count by kind",
+   "reddens": true
+  },
+  {
+   "mutation": "an unplaced item is dropped, not named",
+   "reddens": true
+  },
+  {
+   "mutation": "a book with no margin gets margin keys (the payload changes for every book)",
+   "reddens": true
+  },
+  {
+   "mutation": "the working list stays in source_meta",
+   "reddens": true
+  },
+  {
+   "mutation": "two pages make a running head",
+   "reddens": true
+  },
+  {
+   "mutation": "only the page opening anchors (a heading page goes unplaced)",
+   "reddens": true
+  },
+  {
+   "mutation": "an upper-case Roman numeral is a page number",
+   "reddens": true
+  },
+  {
+   "mutation": "every equal line is removed, not the first",
+   "reddens": true
+  }
+ ],
+ "mutation_runner": "node scripts/verify-wo-2026-11-30-02-mutations.mjs: 13 of 13 red; each control passed with at least one test executed and none skipped, and each mutated file compiled"
+}
