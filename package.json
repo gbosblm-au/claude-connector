@@ -1,6 +1,6 @@
 {
   "name": "claude-connector",
-  "version": "13.47.0",
+  "version": "13.50.0",
   "description": "MCP server for Claude with persistent memory, real-time web search, news search, LinkedIn connections lookup, TrueSource outreach email send/tracking/scheduling, Google Drive/Calendar/Sheets integration, Slack/Teams messaging, inbound webhooks, WordPress publishing, image search/download, psychology assessment, plus comprehensive statistical analysis and machine learning + multi-tenant client gateway support",
   "type": "module",
   "main": "src/index.js",
@@ -36,6 +36,9 @@
     "test:stream-split": "node --test src/tests/voice-stream-split.test.js",
     "test:homework-normalise": "node --test src/tests/homework-normalise.test.js",
     "test:budget-guard": "node --test src/tests/skill-budget-guard.test.js",
+    "always-load:check": "node scripts/always-load-reconcile.mjs",
+    "criterion8:check": "node scripts/criterion8-check.mjs",
+    "wo-2026-12-02-03:mutations": "node scripts/verify-wo-2026-12-02-03-mutations.mjs",
     "test:module-read": "node src/tests/module-read-resolve.test.js",
     "test:module-files": "node --test src/tests/module-files.test.js",
     "module-files:mutations": "node scripts/verify-module-files-mutations.mjs",
@@ -65,7 +68,8 @@
     "test:heap-guard": "node --test src/tests/heap-guard.test.js",
     "test:reachability": "node --test src/tests/reachability.test.js",
     "test:heteronym": "node --test src/tests/heteronym-resolver.test.js",
-    "test:skill-cache": "node --test src/tests/skill-file-cache.test.js"
+    "test:skill-cache": "node --test src/tests/skill-file-cache.test.js",
+    "test:wo-2026-12-01-04": "node --test src/tests/wo-2026-12-01-04-log-and-budget.test.js"
   },
   "dependencies": {
     "@modelcontextprotocol/sdk": "^1.0.4",
