@@ -1,0 +1,163 @@
+// src/tests/wo-2026-12-02-04.test.js  (claude-connector v13.51.0, WORK-ORDER-2026-12-02-04)
+// ---------------------------------------------------------------------------
+// skill-modular.js: D1 (the access-filter crash), D2 (demotion_order and the
+// comments describing a sort), F1 (the recompile delta from the unmerged
+// manifest) and F2 (tag-web scores), each driven through the shipped handlers
+// on a throwaway volume. getModularPaths() reads SKILL_FILE_PATH at call time.
+//
+// The 13.50.0 reference values below (FULL_13_50_0) were produced by running
+// 13.50.0's handleSkillCompile on this same volume; the D1 hoist and the F2
+// repair must reproduce them exactly (criterion 3).
+// ---------------------------------------------------------------------------
+
+import { test, describe, before, after } from 'node:test';
+import assert from 'node:assert/strict';
+import { mkdtempSync, mkdirSync, writeFileSync, rmSync, readFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { createHash } from 'node:crypto';
+
+const SM = await import( '../tools/skill-modular.js' );
+
+let root;
+const body = ( title, n ) => `# ${ title }\n` + Array.from( { length: n }, ( _, i ) => `${ title } line ${ i }.` ).join( '\n' ) + '\n';
+
+/** The volume: MANIFEST.json modules, one fragment-registered specialist, a tag_web link, two access tiers, a tight budget. */
+function buildVolume() {
+  root = mkdtempSync( join( tmpdir(), 'wo-120204-vol-' ) );
+  const ava = join( root, 'skill', 'ava' );
+  const w = ( rel, t ) => { const f = join( ava, rel ); mkdirSync( join( f, '..' ), { recursive: true } ); writeFileSync( f, t ); };
+  w( 'CORE.md', body( 'Core', 5 ) );
+  w( 'PERSONALITY.md', body( 'Personality', 2 ) );
+  const files = { 'modules/meta/meta-trigger.md': 3, 'modules/meta/meta-self-check.md': 3, 'modules/garden/garden.md': 30, 'modules/garden/soil.md': 40,
+    'modules/cooking/cooking.md': 400, 'modules/philosophy/mind.md': 50, 'modules/code-integrity/review.md': 60, 'modules/garden/compost.md': 20 };
+  for ( const [ rel, n ] of Object.entries( files ) ) w( rel, body( rel, n ) );
+  w( 'MANIFEST.json', JSON.stringify( {
+    budget: { max_compiled_lines: 400, core_reserve_lines: 250, max_compiled_tokens: 100000, specialist_budget_lines: 650,
+      demotion_order: [ 'weak_co_load', 'co_load_low_weight', 'co_load_high_weight', 'primary_low_weight' ] },
+    tag_web: { garden: [ 'garden', 'soil' ] },
+    modules: [
+      { id: 'meta-trigger', path: 'modules/meta/meta-trigger.md', always_load: true, line_count_estimate: 4 },
+      { id: 'meta-self-check', path: 'modules/meta/meta-self-check.md', always_load: true, line_count_estimate: 4 },
+      { id: 'garden', path: 'modules/garden/garden.md', line_count_estimate: 31, triggers: { keywords: [ 'garden' ] } },
+      { id: 'soil', path: 'modules/garden/soil.md', line_count_estimate: 41, triggers: { keywords: [ 'soil' ] } },
+      { id: 'cooking', path: 'modules/cooking/cooking.md', line_count_estimate: 401, triggers: { keywords: [ 'cooking' ] } },
+      { id: 'mind', path: 'modules/philosophy/mind.md', line_count_estimate: 51, triggers: { keywords: [ 'philosophy', 'mind' ] } },
+      { id: 'review', path: 'modules/code-integrity/review.md', line_count_estimate: 61, triggers: { keywords: [ 'code', 'debug' ] } },
+    ],
+  }, null, 2 ) );
+  w( 'references/manifest/20-garden.json', JSON.stringify( { source: 'garden', modules: [
+    { id: 'compost', path: 'modules/garden/compost.md', line_count_estimate: 21, triggers: { keywords: [ 'compost' ] } } ] }, null, 2 ) );
+  w( 'DISPATCH_RULES.json', JSON.stringify( { layer0_mandatory: { rules: [] }, learned_linkages: { rules: [
+    { id: 'll-ghost', confidence: 0.9, trigger_patterns: [ 'compost' ], module_to_add: 'ghost-module' } ] } } ) );
+  process.env.SKILL_FILE_PATH = join( root, 'skill', 'SKILL.md' );
+  return ava;
+}
+
+before( () => { buildVolume(); } );
+after( () => { rmSync( root, { recursive: true, force: true } ); } );
+
+const compile = async ( query, level ) => {
+  const res = await SM.handleSkillCompile( { query, module_access_level: level, session_id: 'wo-120204' } );
+  return { isError: !! res.isError, body: JSON.parse( res.content[ 0 ].text ) };
+};
+const sha16 = ( s ) => createHash( 'sha256' ).update( s ).digest( 'hex' ).slice( 0, 16 );
+
+/** Captured from 13.50.0 on this volume: [ modules_loaded, demoted, sha256(content) first 16 hex ]. */
+const FULL_13_50_0 = {
+  'garden': [ [ 'garden', 'meta-trigger', 'soil', 'meta-self-check' ], [], 'f0a25e9ec52dcd2e' ],
+  'garden and cooking': [ [ 'meta-trigger', 'garden', 'soil', 'meta-self-check' ], [ 'cooking' ], '64b544b9f3400485' ],
+  'soil compost': [ [ 'soil', 'compost', 'meta-trigger', 'garden', 'ghost-module', 'meta-self-check' ], [], 'c9c79d71d6018590' ],
+  'philosophy of mind': [ [ 'mind', 'meta-trigger', 'meta-self-check' ], [], 'ebbd06d7b5dd8392' ],
+  'debug this code': [ [ 'review', 'meta-trigger', 'meta-self-check' ], [], 'f6f392d27c2a6947' ],
+  '.': [ [ 'meta-trigger', 'meta-self-check' ], [], 'd97c0ec6f3941396' ],
+};
+
+describe( 'D1: standard and restricted compiles no longer throw', () => {
+  test( 'criterion 1: a restricted compile returns a skill, filtered to the restricted prefixes', async () => {
+    for ( const q of [ 'garden', 'philosophy of mind', 'debug this code', '.' ] ) {
+      const r = await compile( q, 'restricted' );
+      assert.equal( r.isError, false, `${ q }: ${ r.body.error }` );
+      assert.ok( r.body.content && r.body.content.startsWith( '# Core' ), q );
+    }
+    assert.deepEqual( ( await compile( 'philosophy of mind', 'restricted' ) ).body.modules_loaded, [ 'mind', 'meta-trigger', 'meta-self-check' ] );
+    assert.deepEqual( ( await compile( 'garden', 'restricted' ) ).body.modules_loaded, [ 'meta-trigger', 'meta-self-check' ], 'modules/garden/ is not a restricted prefix' );
+  } );
+
+  test( 'criterion 2: a standard compile returns a skill, without the developer modules', async () => {
+    const debug = await compile( 'debug this code', 'standard' );
+    assert.equal( debug.isError, false, debug.body.error );
+    assert.deepEqual( debug.body.modules_loaded, [ 'meta-trigger', 'meta-self-check' ], 'modules/code-integrity/ is blocked for standard' );
+    const garden = await compile( 'garden', 'standard' );
+    assert.deepEqual( garden.body.modules_loaded, FULL_13_50_0.garden[ 0 ], 'nothing else is blocked' );
+  } );
+
+  test( 'criterion 3: a full compile is byte-identical to 13.50.0 for every query: modules, demotions and the compiled text', async () => {
+    for ( const [ q, [ modules, demoted, sha ] ] of Object.entries( FULL_13_50_0 ) ) {
+      const r = await compile( q, 'full' );
+      assert.equal( r.isError, false );
+      assert.deepEqual( r.body.modules_loaded, modules, `${ q }: modules_loaded` );
+      assert.deepEqual( r.body.occupancy.truncation.demoted, demoted, `${ q }: demoted` );
+      assert.equal( sha16( r.body.content ), sha, `${ q }: compiled text` );
+    }
+  } );
+} );
+
+describe( 'D2: demotion_order is not claimed, and no comment describes a sort that does not exist', () => {
+  const layer5 = () => {
+    const src = readFileSync( new URL( '../tools/skill-modular.js', import.meta.url ), 'utf8' ).replace( /\r\n/g, '\n' );
+    const start = src.indexOf( 'function layer5Budget(' );
+    return src.slice( start, src.indexOf( '\n}\n', start ) );
+  };
+
+  test( 'criterion 4: layer5Budget reads no demotion_order and assigns no demotionOrder', () => {
+    const code = layer5().replace( /\/\/.*$/gm, '' );
+    assert.doesNotMatch( code, /demotion_order|demotionOrder/ );
+  } );
+
+  test( 'criterion 5: its comments describe the admission order it implements, not a sort', () => {
+    const fn = layer5();
+    assert.doesNotMatch( fn, /sort by score ascending|demote cheapest first|put lower-scored ones first/i );
+    assert.doesNotMatch( fn.replace( /\/\/.*$/gm, '' ), /\.sort\(/, 'and there is still no sort' );
+    assert.match( fn, /admitted in candidate order/ );
+  } );
+} );
+
+describe( 'F1: the recompile delta comes from the merged manifest', () => {
+  const recompile = async () => {
+    const lines = [];
+    const orig = process.stderr.write.bind( process.stderr );
+    process.stderr.write = ( chunk, ...rest ) => { lines.push( String( chunk ) ); return orig( chunk, ...rest ); };
+    try {
+      const res = await SM.handleSkillRecompile( { new_query: 'soil compost', current_modules: [ 'meta-trigger', 'meta-self-check' ], session_id: 'wo-120204' } );
+      return { body: JSON.parse( res.content[ 0 ].text ), lines };
+    } finally {
+      process.stderr.write = orig;
+    }
+  };
+
+  test( 'criterion 8: a recompile selecting a fragment-registered module returns its content', async () => {
+    const { body } = await recompile();
+    assert.ok( body.new_modules.includes( 'compost' ), 'the compile selects it' );
+    assert.match( body.content, /modules\/garden\/compost\.md line 19\./, 'and the delta carries it' );
+    assert.ok( body.occupancy.modules.some( ( m ) => 'compost' === m.id ), 'measured as a delta part' );
+  } );
+
+  test( 'criterion 9: a selected id with no registered module file logs a warning instead of a silent skip', async () => {
+    const { body, lines } = await recompile();
+    assert.ok( body.new_modules.includes( 'ghost-module' ), 'a learned linkage selects an id nothing registers' );
+    assert.ok( lines.some( ( l ) => l.includes( 'skill_recompile: selected module ghost-module has no registered module file in the merged manifest; not loaded' ) ), lines.join( '' ) );
+  } );
+} );
+
+describe( 'F2: tag-web carries numbers, and which modules it adds is unchanged', () => {
+  test( 'criterion 10, confirmed before the repair: with a numeric map, an added module scores half its source', () => {
+    const manifest = { tag_web: { garden: [ 'garden' ] }, modules: [
+      { id: 'a', triggers: { keywords: [ 'garden' ] } }, { id: 'b', triggers: { keywords: [ 'garden', 'soil' ] } }, { id: 'c', always_load: true, triggers: { keywords: [ 'garden' ] } } ] };
+    // 13.50.0 returned { b: NaN } for this input (evidence: f2-confirmation-13.50.0.txt).
+    assert.deepEqual( SM.layer2TagWeb( manifest, { a: 4 } ), { b: 2 } );
+    assert.deepEqual( SM.layer2TagWeb( manifest, { a: 4, b: 1 } ), {}, 'an existing candidate is never overwritten' );
+    const out = SM.layer2TagWeb( manifest, { a: 4, x: 10 } );
+    assert.ok( Object.values( out ).every( Number.isFinite ) );
+  } );
+} );

@@ -179,11 +179,13 @@ describe( 'criterion 8 restated (item C): the three-part property, per query', (
   } );
 } );
 
-describe( 'scope (criterion 14): skill_compile is byte-identical to 13.49.0', () => {
-  test( 'skill-modular.js and skill-occupancy.js carry the 13.49.0 hashes', async () => {
+describe( 'scope: the compile files are the ones this release says they are', () => {
+  // v13.51.0: WORK-ORDER-2026-12-02-04 changes skill-modular.js by Brian's instruction (D1, D2, F1, F2);
+  // the pin now names that file as changed in 13.51.0. skill-occupancy.js is still 13.49.0's.
+  test( 'skill-modular.js carries the 13.51.0 hash and skill-occupancy.js the 13.49.0 hash', async () => {
     const { createHash } = await import( 'node:crypto' );
     const sha = ( rel ) => createHash( 'sha256' ).update( readFileSync( new URL( `../tools/${ rel }`, import.meta.url ) ) ).digest( 'hex' );
-    assert.equal( sha( 'skill-modular.js' ), 'd8990db8f420d6c25cdce01feb7de5c93e669584cd17875722aa75c6899ab252' );
+    assert.equal( sha( 'skill-modular.js' ), '887c2e8186c52c3d4914a530ad5f1ecd1c8645bd18db6a52ff3aef6e49fffdc0' );
     assert.equal( sha( 'skill-occupancy.js' ), 'e099d1d730616f6d189bcf7ef99aef63812a670d04fc77b102d7da4effb39ad3' );
   } );
 } );

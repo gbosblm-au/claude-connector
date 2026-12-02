@@ -51,7 +51,7 @@ const MUTATIONS = [
   { claim: 'C', name: 'an always_load demotion is not part of the criterion', pattern: 'over the token cap fails it',
     edits: [ { file: C8, find: '    pass: 0 === alwaysDemoted.length && 0 === alwaysMissing.length && expectedPresent && false === overCap,',
       replace: '    pass: expectedPresent && false !== overCap,' } ] },
-  { claim: '14', name: 'skill_compile is edited', pattern: 'carry the 13.49.0 hashes',
+  { claim: '14', name: 'skill_compile is edited', pattern: 'carries the 13.51.0 hash',
     edits: [ { file: 'src/tools/skill-modular.js', find: 'export function getModularPaths() {', replace: 'export function getModularPaths() { // edited' } ] },
 ];
 

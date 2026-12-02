@@ -424,14 +424,21 @@ function layer1Score(manifest, query, contextHint) {
   return scores;
 }
 
-function layer2TagWeb(manifest, candidates) {
+// v13.51.0 (WORK-ORDER-2026-12-02-04 F2): exported for its unit test only; selection
+// still reaches it solely through compileSkill.
+export function layer2TagWeb(manifest, candidates) {
   const tagWeb = manifest.tag_web || {};
   const moduleMap = {};
   for (const m of (manifest.modules || [])) moduleMap[m.id] = m;
 
   const additions = {};
 
-  for (const [modId, { score }] of Object.entries(candidates)) {
+  // v13.51.0 (WORK-ORDER-2026-12-02-04 F2): candidateMap values are numbers
+  // (compileSkill maps layer1 to v.score), so the value is bound directly. The
+  // earlier destructuring of { score } from a number gave undefined, and every
+  // module tag-web added carried NaN. Which modules are added is unchanged: the
+  // keys never depended on the value, and nothing downstream selects on it.
+  for (const [modId, score] of Object.entries(candidates)) {
     const module = moduleMap[modId];
     if (!module) continue;
 
@@ -577,15 +584,19 @@ function layer5Budget(manifest, finalCandidates, mandatorySet, highConfidenceSet
 
   if (totalEstimate <= specialistBudget) return candidates;
 
-  // Need to demote - sort by score ascending (lowest first) to demote cheapest first
-  // Protected: mandatory and high-confidence
-  const demotionOrder = budget.demotion_order || ['weak_co_load', 'co_load_low_weight', 'co_load_high_weight', 'primary_low_weight'];
+  // Over budget. Protected: mandatory and high-confidence (tier 1), then the
+  // person prior (tier 2). Every other candidate is admitted in candidate order
+  // (lexical, then tag web, adjacency, dependencies, learned linkages, as
+  // compileSkill builds the map) while it fits, and demoted when it does not.
+  // There is no sort by score and no demotion class. v13.51.0
+  // (WORK-ORDER-2026-12-02-04 D2, option (a)): MANIFEST.json budget.demotion_order
+  // is not read, and the assignment that suggested otherwise is deleted with the
+  // two comments that described a sort this function never performed.
   const tier1     = candidates.filter(id => mandatorySet.has(id) || highConfidenceSet.has(id));
   const tier2     = candidates.filter(id => !mandatorySet.has(id) && !highConfidenceSet.has(id) &&  priorSet.has(id));
   const surviving = [...tier1, ...tier2];
   const demotion  = candidates.filter(id => !mandatorySet.has(id) && !highConfidenceSet.has(id) && !priorSet.has(id));
 
-  // Sort demotion candidates: put lower-scored ones first
   let currentTotal = 0;
   for (const id of surviving) {
     const module = moduleMap[id];
@@ -813,6 +824,14 @@ function compileSkill(query, contextHint, paths, personPrior = null, moduleAcces
   // so the report can name it; the selection itself is not touched.
   const budgetSurvivors = [...survivingIds];
 
+  // v13.51.0 (WORK-ORDER-2026-12-02-04 D1): declared here, before the access
+  // filter below reads it. It was declared after the filter, so every standard
+  // and restricted compile threw "Cannot access 'moduleMap' before
+  // initialization"; full compiles skip the filter and never read it there.
+  // Same declaration and loop, moved; no selection logic changed.
+  const moduleMap = {};
+  for (const m of (manifest.modules || [])) moduleMap[m.id] = m;
+
   // -----------------------------------------------------------------------
   // Module Access Level Filter  (injected after budget, before load)
   // Enforces per-user module permissions set by the Tenax gateway.
@@ -873,9 +892,7 @@ function compileSkill(query, contextHint, paths, personPrior = null, moduleAcces
 
   log('info', `skill-modular: compiled ${orderedIds.length + 1} modules (+ CORE + meta-self-check)`);
 
-  // Concatenate modules in order
-  const moduleMap = {};
-  for (const m of (manifest.modules || [])) moduleMap[m.id] = m;
+  // Concatenate modules in order (moduleMap is declared above the access filter, v13.51.0 D1)
 
   // Read PERSONALITY.md and inject immediately after CORE so observed interaction
   // texture is active for every session. Placed before modules so personality context
@@ -1625,7 +1642,13 @@ export async function handleSkillRecompile(args, context = null) {
   }
 
   // Load content for delta modules only (never CORE — already in context)
-  const manifest  = readJsonFile(paths.manifestFile, { modules: [] });
+  //
+  // v13.51.0 (WORK-ORDER-2026-12-02-04 F1): the module list is the merged one,
+  // the same call compileSkill selects from. It was MANIFEST.json alone, so a
+  // module registered by MANIFEST_APPEND.json or a references/manifest fragment
+  // could be selected and then skipped here with no log while the response
+  // reported success.
+  const manifest  = loadMergedManifest(paths, readJsonFile).manifest;
   const moduleMap = {};
   for (const m of (manifest.modules || [])) moduleMap[m.id] = m;
 
@@ -1634,7 +1657,11 @@ export async function handleSkillRecompile(args, context = null) {
   const deltaAssembly = [];
   for (const id of newModules) {
     const module = moduleMap[id];
-    if (!module) continue;
+    if (!module || !module.path) {
+      // v13.51.0 (F1): a selected id with no registered module file is reported, not skipped silently.
+      log('warn', `skill_recompile: selected module ${id} has no registered module file in the merged manifest; not loaded`);
+      continue;
+    }
     // Use shared modules dir for tenant mode if the per-client path is missing
     let modulePath = paths.avaDir + module.path;
     if (!existsSync(modulePath) && paths.isTenantMode) {
