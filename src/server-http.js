@@ -464,7 +464,10 @@ import { startScheduler, flushScheduleStore } from "./utils/scheduler.js";
 import { migrateLegacyCredentials, checkStorageLocation } from "./utils/credentialStore.js";
 
 import { getCurrentDateTime } from "./utils/helpers.js";
-import { log } from "./utils/logger.js";
+import { log, setLogTransport } from "./utils/logger.js";
+// v13.48.0 (WORK-ORDER-2026-12-01-04 L1): this process serves HTTP, so stdout is free
+// for info lines and a line's severity follows its own level.
+setLogTransport("http");
 // Neural Core (v12.10.0): keeps ava_brain_data.json current and records what
 // each compile loaded. Observability only - it can never fail a tool call.
 // v12.36.0: bootScanIfMissing is gone. It was the deployment-time scan trigger.
