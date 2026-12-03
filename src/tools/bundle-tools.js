@@ -1,4 +1,4 @@
-// src/tools/bundle-tools.js  v13.29.0
+// src/tools/bundle-tools.js  v13.29.0 (v13.52.0: upload paths resolved against the upload root)
 //
 // MCP surface for source bundles. SPEC-SOURCE-BUNDLE-001 s10, s11.
 //
@@ -15,13 +15,83 @@
 // unauthenticated request replace the contents of a bundle by name; that branch
 // was removed in v13.30.0 and `bundle: true` is now accepted and ignored.
 
-import { resolve } from 'node:path';
+import { resolve, isAbsolute, basename, join, sep } from 'node:path';
+import { existsSync, statSync, readdirSync } from 'node:fs';
 import {
-  ingestBundleFromFile, listEntries, getManifest, readEntry, searchBundle, BundleError,
+  ingestBundleFromFile, listEntries, getManifest, readEntry, searchBundle, BundleError, originalNameFor,
 } from '../bundles/bundle-store.js';
 
 function uploadRoot() {
   return process.env.USER_DATA_UPLOAD_DIR || '/data/uploads/';
+}
+
+/**
+ * v13.52.0 (WORK-ORDER-2026-12-02-05 R5): where an uploaded file is, from the
+ * path a caller gave.
+ *
+ * Until 13.52.0 the path was passed to path.resolve() as given, so anything
+ * but the absolute path the upload returned resolved against the process's
+ * working directory (/app in the container): "proj.zip", "uploads/proj.zip"
+ * and "data/uploads/proj.zip" all became /app/..., and the archive, which was
+ * in /data/uploads, was refused bundle_source_not_found three times, with an
+ * error that named neither directory.
+ *
+ * Tried in order, the first that is a file winning:
+ *   1. an absolute path, as given
+ *   2. a relative path, against the upload root (never the working directory)
+ *   3. a relative path that repeats the root's own tail ("uploads/x",
+ *      "data/uploads/x"), with that tail removed
+ *   4. the bare file name, in the upload root
+ *   5. the newest stored upload whose ORIGINAL name (its .meta.json sidecar,
+ *      or the stored name with either service's prefix removed) is that name
+ * Containment is not decided here: ingestBundleFromFile still refuses any
+ * path outside the upload root after symlinks (bundle_source_not_allowed).
+ * Nothing found is bundle_source_not_found naming the directory searched and
+ * every path tried.
+ *
+ * @param {string} filepath
+ * @param {string} [root] The upload root.
+ * @returns {{ path: string, resolved_by: string, tried: string[] }}
+ */
+export function resolveUploadPath(filepath, root = uploadRoot()) {
+  const raw = String(filepath === undefined || filepath === null ? '' : filepath).trim();
+  if (!raw) throw new BundleError('bundle_source_not_found', 'filepath is required.');
+  const rootAbs = resolve(root);
+  const candidates = [];
+  if (isAbsolute(raw)) {
+    candidates.push(['as_given', raw]);
+  } else {
+    candidates.push(['upload_root', resolve(rootAbs, raw)]);
+    const parts = raw.split(/[\\/]+/).filter(Boolean);
+    const rootParts = rootAbs.split(sep).filter(Boolean);
+    for (let k = rootParts.length; k >= 1; k -= 1) {
+      const tail = rootParts.slice(-k);
+      if (parts.length > k && tail.every((p, i) => parts[i] === p)) candidates.push(['upload_root_tail', resolve(rootAbs, ...parts.slice(k))]);
+    }
+  }
+  candidates.push(['file_name', join(rootAbs, basename(raw))]);
+  const tried = [];
+  for (const [by, c] of candidates) {
+    if (tried.includes(c)) continue;
+    tried.push(c);
+    try { if (existsSync(c) && statSync(c).isFile()) return { path: c, resolved_by: by, tried }; } catch { /* unreadable: keep looking */ }
+  }
+  const want = basename(raw);
+  let best = null;
+  try {
+    for (const f of readdirSync(rootAbs)) {
+      if (f.endsWith('.meta.json')) continue;
+      const p = join(rootAbs, f);
+      let st;
+      try { st = statSync(p); } catch { continue; }
+      if (!st.isFile() || originalNameFor(p, f) !== want) continue;
+      if (!best || st.mtimeMs > best.mtime) best = { path: p, mtime: st.mtimeMs };
+    }
+  } catch { /* no upload root: nothing stored */ }
+  if (best) return { path: best.path, resolved_by: 'original_name', tried };
+  throw new BundleError('bundle_source_not_found',
+    `No file at ${raw}. Searched the upload directory ${rootAbs}: ${tried.join(', ')}, and the stored uploads there by original name "${want}".`,
+    { filepath_given: raw, searched_dir: rootAbs, tried, original_name: want });
 }
 
 function ok(payload) {
@@ -127,7 +197,10 @@ export async function handleBundleIngest(args) {
   try {
     const a = args || {};
     if (!a.filepath) throw new BundleError('bundle_source_not_found', 'filepath is required.');
-    return ok(ingestBundleFromFile(resolve(String(a.filepath)), uploadRoot(), { name: a.name, ttl_hours: a.ttl_hours }));
+    // v13.52.0 (R5): resolved against the upload root, not the working directory.
+    const found = resolveUploadPath(a.filepath);
+    const out = ingestBundleFromFile(found.path, uploadRoot(), { name: a.name, ttl_hours: a.ttl_hours });
+    return ok(found.path === String(a.filepath).trim() ? out : { ...out, source_path: found.path, resolved_by: found.resolved_by, filepath_given: String(a.filepath).trim() });
   } catch (err) { return fail(err); }
 }
 
