@@ -360,11 +360,22 @@ export async function handleWpMemorySearch(rawArgs) {
     }),
   });
 
-  return {
-    entries: redactDeepForInjection(result.entries || []),
-    count:   result.count ?? 0,
-    query:   args.query,
-  };
+  // v13.53.0 (WORK-ORDER-2026-12-03-03 E1.3, E1.4, E1.5; gateway 2.405.0):
+  // what the gateway's search did travels with its entries. Until 13.52.0
+  // only entries and count were forwarded, so a page of word matches reached
+  // the model with nothing to say it was a fallback from the phrase, nor how
+  // many entries the page was drawn from. `headline` leads, and is null for a
+  // phrase answer. Fields the gateway does not send (an older gateway) are
+  // omitted rather than invented.
+  const out = {};
+  if (result.headline !== undefined) out.headline = result.headline;
+  out.entries = redactDeepForInjection(result.entries || []);
+  out.count   = result.count ?? 0;
+  out.query   = args.query;
+  for (const field of ['total', 'population', 'population_exact', 'tier_reached', 'coverage', 'tokens_matched', 'tokens_missed', 'excluded_terms', 'scanned']) {
+    if (result[field] !== undefined) out[field] = result[field];
+  }
+  return out;
 }
 
 /* =========================================================================

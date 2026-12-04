@@ -1,0 +1,68 @@
+{
+ "version": "13.53.0",
+ "previous": "13.52.0",
+ "work_orders": [
+  "WORK-ORDER-2026-12-03-03 rev 3, Phase 2 items E1.3, E1.4 and E1.5: the connector half (memory_search forwards the gateway's search report)"
+ ],
+ "companion_release": "Gateway Service 2.405.0 (sets headline, population, population_exact and excluded_terms on POST /memory/search). ts-client-gateway 5.299.0 unchanged.",
+ "changed_files": {
+  "new": [
+   "src/tests/memory-search-report-forwarding.test.js",
+   "scripts/verify-wo-2026-12-03-03-mutations.mjs",
+   "CHANGELOG-v13.53.0.md",
+   "DELIVERY-v13.53.0.json"
+  ],
+  "modified": [
+   "src/tools-memory/wp-memory.js (handleWpMemorySearch forwards headline first, then entries, count, query, and total, population, population_exact, tier_reached, coverage, tokens_matched, tokens_missed, excluded_terms, scanned when the gateway sends them)",
+   "package.json (13.53.0; wo-2026-12-03-03:mutations)",
+   "package-lock.json (13.53.0)"
+  ]
+ },
+ "existing_tests_modified": [],
+ "not_shipped_on_purpose": [
+  "data/google-service-account.json (a private key; as noted since 13.38.0)",
+  "__pycache__ files written by the test run"
+ ],
+ "line_endings": "src/tools-memory/wp-memory.js and package.json keep their CRLF line endings (and package.json's one LF line); each raw diff equals its line-ending-normalised diff.",
+ "full_suite": {
+  "runner": "one child per file (node --test --test-reporter=tap, 45 s bound, one retry at 180 s) over src/tests/*.test.js (the Connector suite step of .github/workflows/ci.yml) and src/tools-memory/*.test.js, for per-file counts; no database variables, as the CI step",
+  "before": {
+   "artifact": "the attached claude-connector.zip (13.52.0), unmodified",
+   "files": 79,
+   "tests": 1431,
+   "pass": 1370,
+   "fail": 44,
+   "skipped": 17,
+   "cancelled": 0
+  },
+  "after": {
+   "artifact": "this tree (13.53.0)",
+   "files": 80,
+   "tests": 1433,
+   "pass": 1372,
+   "fail": 44,
+   "skipped": 17,
+   "cancelled": 0
+  },
+  "delta": "+2 executed: the new file's two tests. Every other file's counts and failing names are identical; the 44 failures are baseline-red, carried."
+ },
+ "pins": [
+  {
+   "mutation": "the headline is not forwarded",
+   "reddens": true
+  },
+  {
+   "mutation": "the population is not forwarded",
+   "reddens": true
+  },
+  {
+   "mutation": "the excluded terms are not forwarded",
+   "reddens": true
+  },
+  {
+   "mutation": "a field the gateway did not send is invented as null",
+   "reddens": true
+  }
+ ],
+ "mutation_runner": "node scripts/verify-wo-2026-12-03-03-mutations.mjs: 4 of 4 red; each control passed with at least one test executed"
+}
