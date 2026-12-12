@@ -1,0 +1,242 @@
+{
+  "version": "13.55.0",
+  "previous": "13.54.0",
+  "work_orders": [
+    "WORK-ORDER-2026-12-12-05 (DRAFT), the connector half: R4 (the standing mandatory-load gate), R8 to R12 (the whole-row compose with base_revision), R13 (the visible count on the read path)"
+  ],
+  "companion_release": "Gateway Service 2.429.0 (base_revision on POST /ti-tools/profile-write; freshness and revision on POST /ti-tools/profile-read, 200 and 404). Against an older gateway base_revision is ignored and the count is reported not computed. MANIFEST_APPEND.json 1.5. ts-client-gateway 5.304.0 unchanged.",
+  "r8_the_loss": "From 13.54.0, profile_write_person was refused on every row in this estate, always: its payload was one person's section, sent as a replace, and Gateway 2.428.0 (R13) refuses a replace that would delete another section, which every stored row carries. A claude.ai session could not update the profile at all. That was the loss of a write path. 13.54.0's DELIVERY record filed it under queued_not_done, as an improvement; it is restated here as the loss it was. 13.55.0 restores the path by composing the whole row (R9), without weakening the refusal (Prohibition 3).",
+  "changed_files": {
+    "new": [
+      "scripts/mandatory-load-gate.mjs",
+      "src/tests/mandatory-load-gate.test.js",
+      "scripts/verify-wo-2026-12-12-05-mutations.mjs",
+      "CHANGELOG-v13.55.0.md",
+      "DELIVERY-v13.55.0.json"
+    ],
+    "modified": [
+      "src/tools/profiles.js (composeProfileRow; profile_write_person reads, composes the whole row, sends base_revision, writes nothing from a failed, empty or revisionless read or an unsubstitutable payload, and names base_revision, sections_carried, sections_substituted, sections_added; profile_read carries profile_freshness and seeds with base_revision; tool description and header comment)",
+      "src/tools/ti-tools-client.js (profileReadRemote passes the 404 body; profileWriteRemote sends base_revision)",
+      "src/tests/profiles-postgres.test.js (seven tests ADDED; none changed)",
+      "package.json (13.55.0; wo-2026-12-12-05:mutations, mandatory-load-gate)",
+      "package-lock.json (13.55.0)"
+    ]
+  },
+  "existing_tests_modified": [],
+  "not_shipped_on_purpose": [
+    "data/google-service-account.json (a private key; as noted since 13.38.0)",
+    "__pycache__ files written by the test run"
+  ],
+  "line_endings": "package.json keeps its CRLF line endings (and its one LF line); every other changed file stays LF.",
+  "full_suite": {
+    "runner": "one child per file (node --test --test-reporter=tap, 45 s bound, one retry at 180 s) over src/tests/*.test.js and src/tools-memory/*.test.js, per-file counts and every failing name at any depth; no database variables (tools/cc_suite.mjs)",
+    "before": {
+      "artifact": "13.54.0 as delivered (its delivered run, cc-after-1354.json; the tree was snapshotted as rel/cc-1354 before any edit)",
+      "files": 80,
+      "tests": 1436,
+      "pass": 1375,
+      "fail": 44,
+      "skipped": 17,
+      "cancelled": 0
+    },
+    "after": {
+      "artifact": "this tree (13.55.0)",
+      "files": 81,
+      "tests": 1446,
+      "pass": 1385,
+      "fail": 44,
+      "skipped": 17,
+      "cancelled": 0
+    },
+    "delta": "+10 executed, all accounted for: src/tests/mandatory-load-gate.test.js 3 (new file) and src/tests/profiles-postgres.test.js 10 to 17 (seven ADDED), all passing. Every other file's counts and failing names are identical; no file needed the retry. The 44 failures are baseline-red, carried."
+  },
+  "pins": [
+    {
+      "mutation": "the replace carries only the person's section",
+      "reddens": true
+    },
+    {
+      "mutation": "the replace is sent without base_revision",
+      "reddens": true
+    },
+    {
+      "mutation": "the client drops base_revision",
+      "reddens": true
+    },
+    {
+      "mutation": "a failed read falls through to a replace",
+      "reddens": true
+    },
+    {
+      "mutation": "an existing row read back empty is composed into a replace",
+      "reddens": true
+    },
+    {
+      "mutation": "the answer does not name the sections carried",
+      "reddens": true
+    },
+    {
+      "mutation": "a payload with two level-2 headings is substituted",
+      "reddens": true
+    },
+    {
+      "mutation": "a stale-base refusal loses the current revision",
+      "reddens": true
+    },
+    {
+      "mutation": "profile_read does not carry the count",
+      "reddens": true
+    },
+    {
+      "mutation": "the client drops the 404 body (and with it the count)",
+      "reddens": true
+    },
+    {
+      "mutation": "the gate does not count an eviction",
+      "reddens": true
+    }
+  ],
+  "mutation_runner": "node scripts/verify-wo-2026-12-12-05-mutations.mjs: 11 of 11 red, controls green. node scripts/verify-wo-2026-12-12-04-mutations.mjs re-run on this tree: 7 of 7.",
+  "mandatory_load_gate_results": {
+    "method": "scripts/mandatory-load-gate.mjs over stub volumes: MANIFEST.json with no modules and the default budget (750 lines, 250 core reserve, so 500 for specialists), every registered module present as a stub, line counts from line_count_estimate; five default queries.",
+    "1.3_to_1.4": {
+      "pass": false,
+      "evicted": [
+        {
+          "id": "meta-tenax-tool-priority",
+          "query": "fix the failing python import in my build script"
+        },
+        {
+          "id": "meta-tenax-tool-priority",
+          "query": "search the web for the latest railway pricing and save the result to a file"
+        },
+        {
+          "id": "meta-tenax-tool-priority",
+          "query": "create a word document proposal for the new client"
+        }
+      ],
+      "mandatory_modules": [
+        "meta-tenax-tool-priority",
+        "meta-deepseek-counterpull",
+        "meta-gemini-counterpull",
+        "selfgov-compliance-detection",
+        "selfgov-register-drift",
+        "selfgov-depth-calibration",
+        "selfgov-uncertainty-authenticity",
+        "selfgov-fatigue-detection",
+        "selfgov-self-calibration",
+        "ref-document-render-spec",
+        "meta-memory-currency",
+        "meta-timezone-correction"
+      ],
+      "per_module_loaded_after": {
+        "meta-tenax-tool-priority": [
+          "good morning, how are you today"
+        ],
+        "meta-deepseek-counterpull": [
+          "fix the failing python import in my build script",
+          "search the web for the latest railway pricing and save the result to a file",
+          "good morning, how are you today",
+          "I disagree with you about how this should be handled",
+          "create a word document proposal for the new client"
+        ],
+        "meta-gemini-counterpull": [],
+        "selfgov-compliance-detection": [],
+        "selfgov-register-drift": [],
+        "selfgov-depth-calibration": [],
+        "selfgov-uncertainty-authenticity": [],
+        "selfgov-fatigue-detection": [],
+        "selfgov-self-calibration": [],
+        "ref-document-render-spec": [
+          "create a word document proposal for the new client"
+        ],
+        "meta-memory-currency": [],
+        "meta-timezone-correction": [
+          "good morning, how are you today"
+        ]
+      },
+      "never_loaded": [
+        "meta-gemini-counterpull",
+        "selfgov-compliance-detection",
+        "selfgov-register-drift",
+        "selfgov-depth-calibration",
+        "selfgov-uncertainty-authenticity",
+        "selfgov-fatigue-detection",
+        "selfgov-self-calibration",
+        "meta-memory-currency"
+      ]
+    },
+    "1.3_to_1.5": {
+      "pass": false,
+      "evicted": [
+        {
+          "id": "meta-tenax-tool-priority",
+          "query": "fix the failing python import in my build script"
+        },
+        {
+          "id": "meta-tenax-tool-priority",
+          "query": "search the web for the latest railway pricing and save the result to a file"
+        }
+      ],
+      "mandatory_modules": [
+        "meta-tenax-tool-priority",
+        "meta-deepseek-counterpull",
+        "meta-gemini-counterpull",
+        "selfgov-compliance-detection",
+        "selfgov-register-drift",
+        "selfgov-depth-calibration",
+        "selfgov-uncertainty-authenticity",
+        "selfgov-fatigue-detection",
+        "selfgov-self-calibration",
+        "ref-document-render-spec",
+        "meta-memory-currency",
+        "meta-timezone-correction"
+      ],
+      "per_module_loaded_after": {
+        "meta-tenax-tool-priority": [
+          "good morning, how are you today",
+          "create a word document proposal for the new client"
+        ],
+        "meta-deepseek-counterpull": [
+          "fix the failing python import in my build script",
+          "search the web for the latest railway pricing and save the result to a file",
+          "good morning, how are you today",
+          "I disagree with you about how this should be handled",
+          "create a word document proposal for the new client"
+        ],
+        "meta-gemini-counterpull": [],
+        "selfgov-compliance-detection": [],
+        "selfgov-register-drift": [],
+        "selfgov-depth-calibration": [],
+        "selfgov-uncertainty-authenticity": [],
+        "selfgov-fatigue-detection": [],
+        "selfgov-self-calibration": [],
+        "ref-document-render-spec": [
+          "create a word document proposal for the new client"
+        ],
+        "meta-memory-currency": [],
+        "meta-timezone-correction": [
+          "good morning, how are you today"
+        ]
+      },
+      "never_loaded": [
+        "meta-gemini-counterpull",
+        "selfgov-compliance-detection",
+        "selfgov-register-drift",
+        "selfgov-depth-calibration",
+        "selfgov-uncertainty-authenticity",
+        "selfgov-fatigue-detection",
+        "selfgov-self-calibration",
+        "meta-memory-currency"
+      ]
+    },
+    "reading": "Removing the co_load ends the eviction on the document query and removes the three rapport co-loads from every turn, but not the eviction on the coding and web-and-file queries. On the coding question the specialists before the change are syntax-ai-agent 95, meta-deepseek-counterpull 131, meta-llm-environment 20 (default) and meta-tenax-tool-priority 220: 466 of 500. The always_load router adds 56 lines, making 522, and meta-tenax-tool-priority, the last admitted and not protected (the loader does not read mandatory: true), is demoted. D1 is therefore not met on stub volumes. Whether it is met live depends on the live budget and the live MANIFEST.json candidates, which only the gate run with --manifest and --dispatch against the volume can show."
+  },
+  "consumers": [
+    "handleProfileWritePerson: dispatched by src/server-http.js (case 'profile_write_person'), which reads isError for the backup skip; no other caller (searched src/**/*.js).",
+    "profileReadRemote: profiles.js handleProfileRead and handleProfileWritePerson only. profileWriteRemote: the same two (the 404 seed and the write). Searched src/**/*.js."
+  ],
+  "queued_not_done": [
+    "Whether the loader should protect a selected module carrying mandatory: true from budget demotion (layer5Budget tier 1), which would meet D1 on the stub volumes: a change to compile semantics for every registration with that key, left to the operator's decision."
+  ]
+}

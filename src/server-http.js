@@ -1532,7 +1532,9 @@ async function dispatchToolCallCore(name, args, context = null) {
         case "profile_write_person": {
           const _profileResult = await handleProfileWritePerson(args, context);
           // Non-blocking WordPress gateway backup (tenant mode only).
-          if (PROFILES_ENABLED && SKILL_BASE_DIR) {
+          // 13.54.0 (WORK-ORDER-2026-12-12-04 R12): not after a refused or
+          // failed write, which wrote nothing to back up.
+          if (PROFILES_ENABLED && SKILL_BASE_DIR && !_profileResult?.isError) {
             backupPersonalFileToGateway("PROFILES.md", `${SKILL_BASE_DIR}/PROFILES.md`)
               .catch(() => {});
           }

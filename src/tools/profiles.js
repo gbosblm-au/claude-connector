@@ -271,8 +271,12 @@ export const profileReadToolDefinition = {
 export const profileWritePersonToolDefinition = {
   name: 'profile_write_person',
   description:
-    'Write or update a specific person\'s profile section in PROFILES.md on ' +
-    'Railway persistent volume. ' +
+    'Write or update a specific person\'s profile section: in the gateway\'s Postgres profile when this ' +
+    'call has a tenant and user (then cached in PROFILES.md), otherwise in PROFILES.md on the Railway ' +
+    'persistent volume, and the answer says which (primary_store) and why. In Postgres the stored profile ' +
+    'is read and written back whole, with only this person\'s section replaced; the answer lists the ' +
+    'sections carried and substituted. If the read or the write fails or is refused (for instance because ' +
+    'the profile changed since it was read), nothing is written and the answer says so. ' +
     'If the person already exists in the file, their section is fully replaced. ' +
     'If the person does not exist, a new section is appended. ' +
     'Call this: (a) after any substantive turn where new profile-relevant ' +
@@ -280,10 +284,10 @@ export const profileWritePersonToolDefinition = {
     'signals, personal context, challenges, interaction preferences); ' +
     '(b) when a new person is confirmed following a style-anomaly check; ' +
     '(c) when existing profile information has become clearly obsolete. ' +
-    'profile_content must be the full markdown block for this person — ' +
+    'profile_content must be the full markdown block for this person: ' +
     'from "## [Name]" through the final section. ' +
-    'Always increment session_count by 1 for the primary person at session close. ' +
-    'Always update last_updated to today\'s date. ' +
+    'Do not maintain a session count or last-session date by hand: the gateway stamps them in the ' +
+    'Session position section of the Postgres profile. ' +
     'Always update the Style anomaly baseline section with the most current signals. ' +
     'Add a reliability flag entry when an observation may have become stale.',
   inputSchema: {
@@ -400,6 +404,54 @@ function readVolumePayload(args) {
   };
 }
 
+/**
+ * 13.55.0 (WORK-ORDER-2026-12-12-05 R9, R12): compose the WHOLE stored row
+ * with one person's section substituted, for a replace that carries every
+ * section (Gateway 2.428.0's R13 refuses anything less).
+ *
+ * Sections are the gateway's: level-2 ("## ") headings, as
+ * lib/personality-merge.js parseMarkdownSections reads them. The person's
+ * section runs from its heading to the next "## " line; it is replaced by
+ * profileContent and every other byte of the row is kept. With no section of
+ * that name, profileContent is appended. profileContent must carry exactly one
+ * level-2 heading: a payload with more would substitute one section and add
+ * or duplicate others, which is not this tool's write.
+ *
+ * @param {string} rowContent      The stored row as read (may be '' for no row).
+ * @param {string} profileContent  "## Name" block, already validated.
+ * @returns {{ok:true, content:string, sections_carried:string[], sections_substituted:string[], sections_added:string[]}
+ *          | {ok:false, reason:string}}
+ */
+export function composeProfileRow(rowContent, profileContent) {
+  const heading = (s) => s.replace(/^##\s+/, '').trim();
+  const block = String(profileContent || '').replace(/\r\n/g, '\n').trim();
+  const blockHeads = block.split('\n').filter(l => /^## /.test(l));
+  if (blockHeads.length !== 1) {
+    return { ok: false, reason: `profile_content carries ${blockHeads.length} level-2 ("## ") headings; exactly one, the person's, can be substituted into the stored profile.` };
+  }
+  const name = heading(blockHeads[0]);
+  const src = String(rowContent || '').replace(/\r\n/g, '\n');
+  const lines = src.split('\n');
+  const at = lines.findIndex(l => /^## /.test(l) && namesMatch(heading(l), name));
+  let out;
+  let substituted = [];
+  let added = [];
+  if (at === -1) {
+    const baseText = src.trimEnd();
+    out = baseText ? `${baseText}\n\n${block}` : block;
+    added = [name];
+  } else {
+    let end = lines.length;
+    for (let i = at + 1; i < lines.length; i++) if (/^## /.test(lines[i])) { end = i; break; }
+    const before = lines.slice(0, at);
+    const after = lines.slice(end);
+    out = [...before, ...block.split('\n'), ...(after.length ? ['', ...after] : [])].join('\n').trimEnd();
+    substituted = [heading(lines[at])];
+  }
+  const carried = out.split('\n').filter(l => /^## /.test(l)).map(heading);
+  return { ok: true, content: out, sections_carried: carried, sections_substituted: substituted, sections_added: added };
+}
+
 function mcpText(payload, isError = false) {
   const out = { content: [{ type: 'text', text: JSON.stringify(payload, null, 2) }] };
   if (isError) out.isError = true;
@@ -418,10 +470,20 @@ export async function handleProfileRead(args = {}, context = null) {
 
   let profileSource = 'volume';
   let postgres = null;
+  // 13.55.0 (WORK-ORDER-2026-12-12-05 R13): the visible count on this surface.
+  // It is the gateway's sentence when the gateway answered with one, and
+  // otherwise says why it is not computed here, never zero.
+  let freshnessLine = !gatewayConfigured()
+    ? 'Sessions since the last profile write: not computed on this surface (the gateway is not configured).'
+    : (!tenantId || !userId)
+      ? 'Sessions since the last profile write: not computed on this surface (no tenant or user for this call).'
+      : 'Sessions since the last profile write: not computed on this surface (the gateway did not answer).';
 
   if (tenantId && userId && gatewayConfigured()) {
     try {
       const remote = await profileReadRemote(tenantId, userId);
+      if (typeof remote.freshness_line === 'string' && remote.freshness_line) freshnessLine = remote.freshness_line;
+      else freshnessLine = 'Sessions since the last profile write: not computed on this surface (the gateway sent no count; it is older than 2.429.0).';
       if (remote.existing) {
         postgres = {
           content:    remote.content,
@@ -440,6 +502,8 @@ export async function handleProfileRead(args = {}, context = null) {
               content: volume.seedContent,
               reason: 'seed from PROFILES.md on first read',
               source: 'profile_sync',
+              // 13.55.0 (R10): the seed is composed from this read, so it carries its base.
+              baseRevision: Number.isInteger(remote.revision) ? remote.revision : 0,
             });
             log('info', `profile_read: seeded Postgres profile for tenant=${tenantId} user=${userId}`);
           } catch (seedErr) {
@@ -454,7 +518,7 @@ export async function handleProfileRead(args = {}, context = null) {
     }
   }
 
-  const payload = { ...volume.payload, profile_source: profileSource };
+  const payload = { ...volume.payload, profile_source: profileSource, profile_freshness: freshnessLine };
   if (postgres) {
     // Postgres is authoritative for the per-user personality content. Surface it
     // alongside the (backward-compatible) volume-derived fields.
@@ -468,11 +532,38 @@ export async function handleProfileRead(args = {}, context = null) {
 }
 
 /**
- * profile_write_person -- Postgres-primary write, PROFILES.md cache/fallback.
+ * profile_write_person -- Postgres-primary write, PROFILES.md cache.
  *
- * Writes the person's profile section to Postgres first (best-effort), then
- * always writes the PROFILES.md cache and pushes to WordPress exactly as before.
- * If Postgres is unreachable, the volume write still succeeds (graceful degrade).
+ * 13.54.0 (WORK-ORDER-2026-12-12-04 R11, R12): which store is primary is
+ * decided before the write, never after a failure.
+ *   - Gateway configured and identity resolved: Postgres is the store. On
+ *     success the PROFILES.md cache and the WordPress push follow as before.
+ *     On ANY failure (unreachable, refused, rejected) nothing is written to the
+ *     volume and the answer is success:false with primary_store 'none', the
+ *     gateway's outcome and, for a refusal, the sections it names. Until this
+ *     release the volume was written anyway and the answer said success:true,
+ *     primary_store 'volume': a write that missed the profile the gateway loads
+ *     read as a success (R12, no automatic store fallback on a write).
+ *   - Gateway not configured, or no tenant/user identity for this call:
+ *     Postgres is skipped, and the answer says so and why
+ *     (postgres.skipped_reason), with primary_store 'volume' (R11).
+ *
+ * 13.55.0 (WORK-ORDER-2026-12-12-05 R8 to R12). In 13.54.0 Postgres was
+ * written with mode 'replace' and this person's section alone. Gateway
+ * 2.428.0 (R13) refuses a replace that would delete another section, and every
+ * stored row carries more than one, so from 13.54.0 this tool was refused on
+ * every row, always: a claude.ai session could not update the profile at all.
+ * That was a lost write path, not a queued improvement. Now:
+ *   - the stored row is read (profile-read) and its revision kept;
+ *   - the whole row is composed with this person's section substituted in
+ *     place (composeProfileRow), every other section carried byte for byte;
+ *   - the replace carries base_revision, the revision read, and Gateway
+ *     2.429.0 refuses it if the row has moved since;
+ *   - a failed read, an existing row read back empty, a read with no revision
+ *     or a payload that cannot be substituted produces no write at all;
+ *   - the answer names base_revision, sections_carried, sections_substituted
+ *     and sections_added.
+ * A refusal is reported as it came, never retried another way.
  *
  * @param {object} args      Tool args (person_name, profile_content, change_note, ...).
  * @param {object} [context] Per-call { tenant_id, user_id } from the gateway.
@@ -507,23 +598,101 @@ export async function handleProfileWritePerson(args = {}, context = null) {
     }, true);
   }
 
-  // --- Postgres primary write (best-effort) --------------------------------
+  // --- Postgres primary write ----------------------------------------------
   const { tenantId, userId } = resolveSessionIdentity(context, args);
-  let postgres = { attempted: false };
-  if (tenantId && userId && gatewayConfigured()) {
-    postgres = { attempted: true, ok: false };
+  let postgres;
+  if (!gatewayConfigured()) {
+    postgres = { attempted: false, skipped_reason: 'gateway_not_configured' };
+  } else if (!tenantId || !userId) {
+    const missing = [!tenantId ? 'tenant_id' : null, !userId ? 'user_id' : null].filter(Boolean).join(' and ');
+    postgres = { attempted: false, skipped_reason: `identity_unresolved: no ${missing} for this call` };
+  } else {
+    // 13.55.0 (WORK-ORDER-2026-12-12-05 R9 to R12): read, compose the whole
+    // row, replace with base_revision. A failed read, an existing row read
+    // back empty, or a payload that cannot be substituted produces no write.
+    let read;
+    try {
+      read = await profileReadRemote(tenantId, userId);
+    } catch (err) {
+      postgres = { attempted: false, ok: false, outcome: 'refused_read_failed', error: err.message, status: err.status || null };
+      log('warn', `profile_write_person: profile read failed; no replace composed: ${err.message}`);
+      return mcpText({
+        success: false, person_name: personName, change_note: changeNote, primary_store: 'none', postgres,
+        note: 'NOT WRITTEN. The stored profile could not be read, so no whole-row replace could be composed, and none is sent from '
+          + 'a read that did not happen: a replace without the rest of the row would delete it. Retry when the gateway is reachable.',
+      }, true);
+    }
+    if (read.existing && !(typeof read.content === 'string' && read.content.trim())) {
+      postgres = { attempted: false, ok: false, outcome: 'refused_read_empty', revision: read.revision ?? null };
+      return mcpText({
+        success: false, person_name: personName, change_note: changeNote, primary_store: 'none', postgres,
+        note: 'NOT WRITTEN. The gateway reported a stored profile but returned no content for it, so no replace is composed from it.',
+      }, true);
+    }
+    const baseRevision = Number.isInteger(read.revision) ? read.revision : (read.existing ? null : 0);
+    if (baseRevision === null) {
+      postgres = { attempted: false, ok: false, outcome: 'refused_read_no_revision' };
+      return mcpText({
+        success: false, person_name: personName, change_note: changeNote, primary_store: 'none', postgres,
+        note: 'NOT WRITTEN. The stored profile was read without a revision, so the replace could not carry the base it was composed from.',
+      }, true);
+    }
+    const composed = composeProfileRow(read.existing ? read.content : '', profileContent);
+    if (!composed.ok) {
+      postgres = { attempted: false, ok: false, outcome: 'refused_compose', reason: composed.reason, base_revision: baseRevision };
+      return mcpText({
+        success: false, person_name: personName, change_note: changeNote, primary_store: 'none', postgres,
+        note: `NOT WRITTEN. ${composed.reason}`,
+      }, true);
+    }
+    const payloadShape = {
+      base_revision: baseRevision,
+      sections_carried: composed.sections_carried,
+      sections_substituted: composed.sections_substituted,
+      sections_added: composed.sections_added,
+    };
     try {
       const res = await profileWriteRemote({
         tenantId, userId, mode: 'replace',
-        content: profileContent,
+        content: composed.content,
         reason: changeNote || 'profile_write_person',
         source: 'ai_auto',
+        baseRevision,
       });
-      postgres = { attempted: true, ok: true, changed: res.changed === true, revision: res.revision };
-      log('info', `profile_write_person: Postgres write ok (user=${userId}, changed=${postgres.changed}, rev=${postgres.revision}).`);
+      postgres = {
+        attempted: true, ok: true, changed: res.changed === true, revision: res.revision,
+        outcome: res.outcome || null, discarded: Array.isArray(res.discarded) ? res.discarded : [],
+        ...payloadShape,
+      };
+      if (typeof read.freshness_line === 'string' && read.freshness_line) postgres.freshness_before_write = read.freshness_line;
+      log('info', `profile_write_person: Postgres write ok (user=${userId}, outcome=${postgres.outcome}, rev=${postgres.revision}).`);
     } catch (err) {
-      postgres = { attempted: true, ok: false, error: err.message };
-      log('warn', `profile_write_person: Postgres write failed, PROFILES.md fallback only: ${err.message}`);
+      const body = err && err.body && typeof err.body === 'object' ? err.body : null;
+      postgres = {
+        attempted: true, ok: false, error: err.message,
+        status: err.status || null,
+        outcome: (body && (body.outcome || body.error)) || (err.status ? 'error' : 'unreachable'),
+        ...payloadShape,
+      };
+      if (body && body.message) postgres.message = body.message;
+      for (const k of ['missing_sections', 'extra_sections', 'protected_sections']) if (body && Array.isArray(body[k])) postgres[k] = body[k];
+      for (const k of ['current_revision']) if (body && body[k] !== undefined) postgres[k] = body[k];
+      log('warn', `profile_write_person: Postgres write failed (${postgres.outcome}); nothing written to PROFILES.md: ${err.message}`);
+      return mcpText({
+        success:       false,
+        person_name:   personName,
+        change_note:   changeNote,
+        primary_store: 'none',
+        postgres,
+        note: 'NOT WRITTEN. The profile the gateway loads (Postgres) did not take this write, and the volume copy is not '
+          + 'written in its place: a volume-only write would not be loaded into the next session. '
+          + (postgres.outcome === 'refused_stale_base_revision'
+            ? `The profile changed after it was read (read at revision ${baseRevision}, now ${postgres.current_revision ?? 'newer'}). Read it again and recompose.`
+            : postgres.missing_sections
+              ? `The gateway refused a replace that would delete: ${postgres.missing_sections.map(h => `"${h}"`).join(', ')}. `
+                + 'Record new observations with the gateway\'s personality_write (mode "append_section" or "calibration") instead.'
+              : 'Retry when the gateway is reachable.'),
+      }, true);
     }
   }
 
@@ -553,6 +722,9 @@ export async function handleProfileWritePerson(args = {}, context = null) {
 
   const personCount = personSections.length;
   const primaryStore = postgres.ok ? 'postgres' : 'volume';
+  if (!postgres.attempted) {
+    log('warn', `profile_write_person: Postgres skipped (${postgres.skipped_reason}); PROFILES.md is the only store for this write.`);
+  }
 
   log('info', `profile_write_person: ${isNew ? 'created' : 'updated'} "${personName}" (${personCount} person(s)) primary=${primaryStore} - ${changeNote}`);
 
@@ -573,6 +745,10 @@ export async function handleProfileWritePerson(args = {}, context = null) {
     change_note:      changeNote,
     primary_store:    primaryStore,
     postgres,
+    ...(postgres.attempted ? {} : {
+      note: `Postgres was skipped (${postgres.skipped_reason}), so this was written to the volume PROFILES.md only. `
+        + 'The gateway loads the Postgres profile into chat sessions, not this file.',
+    }),
     wordpress_backup: formatWpResult(wpResult),
   });
 }

@@ -1,0 +1,95 @@
+{
+  "version": "13.54.0",
+  "previous": "13.53.0",
+  "work_orders": [
+    "WORK-ORDER-2026-12-12-04 (DRAFT), Phase 1: R11 and R12, the connector half, with R10's outcome and R14's named sections passed through from the gateway"
+  ],
+  "companion_release": "Gateway Service 2.428.0 (outcome codes on POST /ti-tools/profile-write; 409 refusals naming the sections a replace would delete). Against 2.427.0 this release sends the same requests and finds no outcome to forward. ts-client-gateway 5.304.0 unchanged.",
+  "changed_files": {
+    "new": [
+      "scripts/verify-wo-2026-12-12-04-mutations.mjs",
+      "CHANGELOG-v13.54.0.md",
+      "DELIVERY-v13.54.0.json"
+    ],
+    "modified": [
+      "src/tools/profiles.js (handleProfileWritePerson: the store is decided before the write; a failed or refused Postgres write writes nothing to PROFILES.md and pushes nothing, and answers success:false, primary_store 'none', with the gateway's status, outcome, message and named sections; a skipped Postgres write names why (skipped_reason) and says the gateway does not load the volume file; the gateway outcome and discarded list are forwarded on success. The tool description no longer asks the model to increment a session count or a last-updated date by hand.)",
+      "src/server-http.js (the PROFILES.md WordPress gateway backup after profile_write_person is skipped when the write failed or was refused)",
+      "src/tests/profiles-postgres.test.js (one test CHANGED, three ADDED; see existing_tests_modified)",
+      "package.json (13.54.0; wo-2026-12-12-04:mutations)",
+      "package-lock.json (13.54.0)"
+    ]
+  },
+  "existing_tests_modified": [
+    {
+      "file": "src/tests/profiles-postgres.test.js",
+      "test": "profile_write_person writes PROFILES.md only when Postgres is unreachable",
+      "now": "profile_write_person writes nothing and says so when Postgres is unreachable (R12)",
+      "why": "It asserted the volume fallback (success:true, primary_store 'volume', the bio in PROFILES.md), which is the defect R12 removes. Marked CHANGED in the file."
+    }
+  ],
+  "not_shipped_on_purpose": [
+    "data/google-service-account.json (a private key; as noted since 13.38.0)",
+    "__pycache__ files written by the test run"
+  ],
+  "line_endings": "src/server-http.js and package.json keep their CRLF line endings (and package.json's one LF line); src/tools/profiles.js, src/tests/profiles-postgres.test.js and package-lock.json stay LF. Each raw diff equals its line-ending-normalised diff.",
+  "full_suite": {
+    "runner": "one child per file (node --test --test-reporter=tap, 45 s bound, one retry at 180 s) over src/tests/*.test.js (the Connector suite step of .github/workflows/ci.yml) and src/tools-memory/*.test.js, for per-file counts and every failing name at any depth; no database variables, as the CI step (tools/cc_suite.mjs)",
+    "before": {
+      "artifact": "13.53.0 as delivered, unmodified (rel/cc-1353), run before any edit",
+      "files": 80,
+      "tests": 1433,
+      "pass": 1372,
+      "fail": 44,
+      "skipped": 17,
+      "cancelled": 0
+    },
+    "after": {
+      "artifact": "this tree (13.54.0)",
+      "files": 80,
+      "tests": 1436,
+      "pass": 1375,
+      "fail": 44,
+      "skipped": 17,
+      "cancelled": 0
+    },
+    "delta": "+3 executed, all in src/tests/profiles-postgres.test.js (7 to 10): the three tests ADDED, passing; the CHANGED test passes. Every other file's counts and failing names are identical, and no file needed the retry in either run. The 44 failures are baseline-red, carried (knowing)."
+  },
+  "pins": [
+    {
+      "mutation": "a failed Postgres write falls back to the volume (unreachable)",
+      "reddens": true
+    },
+    {
+      "mutation": "a failed Postgres write falls back to the volume (refused)",
+      "reddens": true
+    },
+    {
+      "mutation": "the refused sections are not passed through",
+      "reddens": true
+    },
+    {
+      "mutation": "the refusal code is replaced by a generic error",
+      "reddens": true
+    },
+    {
+      "mutation": "a skipped Postgres write does not say why",
+      "reddens": true
+    },
+    {
+      "mutation": "the volume-only answer carries no note",
+      "reddens": true
+    },
+    {
+      "mutation": "the gateway outcome is not forwarded on success",
+      "reddens": true
+    }
+  ],
+  "mutation_runner": "node scripts/verify-wo-2026-12-12-04-mutations.mjs: 7 of 7 red; each control passed with at least one test executed",
+  "consumers": [
+    "profile_write_person is the only changed tool. server-http.js dispatches it (case 'profile_write_person') and now reads isError to skip the volume backup; no other file calls handleProfileWritePerson (searched: src/**/*.js).",
+    "profile_read is unchanged, including its seed write (mode replace on a 404, which the gateway's R13 allows because the row has no sections)."
+  ],
+  "queued_not_done": [
+    "profile_write_person still sends one person's section as mode replace. Against Gateway 2.428.0 that is refused on any row with other sections (R13), so for Postgres it is in effect read-only until it composes the whole row: read the row, swap this person's section, send the full row. Not done here: the order does not ask for it, and the gateway's personality_write is the writer it names."
+  ]
+}

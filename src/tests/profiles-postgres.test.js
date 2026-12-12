@@ -11,7 +11,9 @@
 //   - profile_read falls back to PROFILES.md when the gateway is unreachable
 //   - profile_read seeds Postgres when PROFILES.md has data but Postgres 404s
 //   - profile_write_person writes Postgres first, then caches to PROFILES.md
-//   - profile_write_person writes PROFILES.md only when Postgres is unreachable
+//   - profile_write_person writes nothing when Postgres was attempted and failed
+//     (CHANGED 13.54.0, WORK-ORDER-2026-12-12-04 R12: no automatic store fallback)
+//   - profile_write_person says why Postgres was skipped when it was (R11)
 
 import { test, before, beforeEach, after } from 'node:test';
 import assert from 'node:assert/strict';
@@ -199,7 +201,11 @@ test('profile_write_person writes Postgres first, then caches to PROFILES.md', a
   assert.ok(readFileSync(PROFILES_PATH, 'utf8').includes('## Brian'));
 });
 
-test('profile_write_person writes PROFILES.md only when Postgres is unreachable', async () => {
+// CHANGED (13.54.0, WORK-ORDER-2026-12-12-04 R12): until 13.53.0 this asserted
+// the volume fallback (success:true, primary_store 'volume', the bio in
+// PROFILES.md). That fallback is the defect R12 removes: the write missed the
+// profile the gateway loads and still read as a success.
+test('profile_write_person writes nothing and says so when Postgres is unreachable (R12)', async () => {
   routes.writeReject = true;
 
   const result = await handleProfileWritePerson(
@@ -208,13 +214,71 @@ test('profile_write_person writes PROFILES.md only when Postgres is unreachable'
   );
   const p = payloadOf(result);
 
-  assert.equal(p.success, true);
-  assert.equal(p.primary_store, 'volume');
+  assert.equal(result.isError, true);
+  assert.equal(p.success, false);
+  assert.equal(p.primary_store, 'none');
   assert.equal(p.postgres.attempted, true);
   assert.equal(p.postgres.ok, false);
-  // The volume cache still holds the write (graceful degrade).
-  assert.ok(existsSync(PROFILES_PATH));
-  assert.ok(readFileSync(PROFILES_PATH, 'utf8').includes('Offline bio'));
+  assert.equal(p.postgres.outcome, 'unreachable');
+  assert.match(p.note, /NOT WRITTEN/);
+  assert.ok(!existsSync(PROFILES_PATH), 'no volume write in place of the failed Postgres write');
+});
+
+test('profile_write_person reports a gateway refusal as it came and writes nothing (R12, R14)', async () => {
+  writeProfiles(ONE_PERSON);
+  const before = readFileSync(PROFILES_PATH, 'utf8');
+  routes.write = { status: 409, json: {
+    ok: false, error: 'refused_replace_would_delete_sections', outcome: 'refused_replace_would_delete_sections',
+    message: 'This replace would delete 2 section(s) of the stored profile: "Reliability flags", "Session position".',
+    missing_sections: ['Reliability flags', 'Session position'],
+  } };
+
+  const result = await handleProfileWritePerson(
+    { person_name: 'Brian', profile_content: '## Brian\nNew bio', change_note: 'refused' },
+    CTX
+  );
+  const p = payloadOf(result);
+
+  assert.equal(result.isError, true);
+  assert.equal(p.success, false);
+  assert.equal(p.primary_store, 'none');
+  assert.equal(p.postgres.status, 409);
+  assert.equal(p.postgres.outcome, 'refused_replace_would_delete_sections');
+  assert.deepEqual(p.postgres.missing_sections, ['Reliability flags', 'Session position']);
+  assert.match(p.note, /"Reliability flags", "Session position"/);
+  assert.equal(readCallsTo('/ti-tools/profile-write').length, 1, 'refused once, not retried another way');
+  assert.equal(readFileSync(PROFILES_PATH, 'utf8'), before, 'PROFILES.md untouched');
+});
+
+test('profile_write_person names why Postgres was skipped when no identity resolves (R11)', async () => {
+  const result = await handleProfileWritePerson(
+    { person_name: 'Brian', profile_content: '## Brian\nLocal bio', change_note: 'owner mode' },
+    null
+  );
+  const p = payloadOf(result);
+
+  assert.equal(p.success, true);
+  assert.equal(p.primary_store, 'volume');
+  assert.equal(p.postgres.attempted, false);
+  assert.match(p.postgres.skipped_reason, /^identity_unresolved: no tenant_id and user_id for this call$|^identity_unresolved: no user_id for this call$/);
+  assert.match(p.note, /Postgres was skipped \(identity_unresolved/);
+  assert.equal(calls.length, 0, 'the gateway is not called without identity');
+  assert.ok(readFileSync(PROFILES_PATH, 'utf8').includes('Local bio'));
+});
+
+test('profile_write_person forwards the gateway outcome on a Postgres no-op (R10)', async () => {
+  routes.write = { status: 200, json: { ok: true, changed: false, revision: 7, outcome: 'no_change_identical', discarded: [] } };
+
+  const result = await handleProfileWritePerson(
+    { person_name: 'Brian', profile_content: '## Brian\nSame bio', change_note: 'same' },
+    CTX
+  );
+  const p = payloadOf(result);
+
+  assert.equal(p.success, true);
+  assert.equal(p.primary_store, 'postgres');
+  assert.equal(p.postgres.outcome, 'no_change_identical');
+  assert.equal(p.postgres.changed, false);
 });
 
 test('profile_read stays on the volume when no identity is resolvable', async () => {
@@ -227,4 +291,100 @@ test('profile_read stays on the volume when no identity is resolvable', async ()
 
   assert.equal(p.profile_source, 'volume');
   assert.equal(calls.length, 0, 'gateway must not be called without identity');
+});
+
+// ---------------------------------------------------------------------------
+// 13.55.0, WORK-ORDER-2026-12-12-05 R9 to R13: the whole-row compose.
+// ---------------------------------------------------------------------------
+
+const ROW = '# Profile\n\n## Brian\nOld bio.\n\n## Reliability flags - 2026-09-27 addendum\nFlag A.\n\n## Session position\n- session_count: 3';
+
+test('R9, R12 (D7, D10): the replace carries the whole row with only the person substituted, and base_revision', async () => {
+  routes.read  = { status: 200, json: { existing: true, content: ROW, revision: 9, freshness_line: 'Sessions started on this account since the last profile write: 4.' } };
+  routes.write = { status: 200, json: { ok: true, changed: true, revision: 10, outcome: 'written', discarded: [] } };
+
+  const result = await handleProfileWritePerson({ person_name: 'Brian', profile_content: '## Brian\nNew bio.', change_note: 'whole' }, CTX);
+  const p = payloadOf(result);
+
+  const writes = readCallsTo('/ti-tools/profile-write');
+  assert.equal(writes.length, 1);
+  assert.equal(writes[0].body.mode, 'replace');
+  assert.equal(writes[0].body.base_revision, 9, 'the revision read');
+  assert.equal(writes[0].body.content, ROW.replace('Old bio.', 'New bio.'), 'every other byte of the row is carried');
+  assert.equal(p.success, true);
+  assert.equal(p.postgres.base_revision, 9);
+  assert.deepEqual(p.postgres.sections_carried, ['Brian', 'Reliability flags - 2026-09-27 addendum', 'Session position']);
+  assert.deepEqual(p.postgres.sections_substituted, ['Brian']);
+  assert.deepEqual(p.postgres.sections_added, []);
+  assert.equal(p.postgres.freshness_before_write, 'Sessions started on this account since the last profile write: 4.');
+});
+
+test('R11 (D9): a failed read produces no replace, and says why', async () => {
+  routes.readReject = true;
+  const result = await handleProfileWritePerson({ person_name: 'Brian', profile_content: '## Brian\nNew bio.', change_note: 'x' }, CTX);
+  const p = payloadOf(result);
+  assert.equal(result.isError, true);
+  assert.equal(p.success, false);
+  assert.equal(p.postgres.outcome, 'refused_read_failed');
+  assert.match(p.note, /could not be read, so no whole-row replace could be composed/);
+  assert.equal(readCallsTo('/ti-tools/profile-write').length, 0, 'no replace from a read that did not happen');
+  assert.ok(!existsSync(PROFILES_PATH));
+});
+
+test('R11 (D9): an existing row read back empty produces no replace', async () => {
+  routes.read = { status: 200, json: { existing: true, content: '   ', revision: 4 } };
+  const result = await handleProfileWritePerson({ person_name: 'Brian', profile_content: '## Brian\nNew bio.', change_note: 'x' }, CTX);
+  const p = payloadOf(result);
+  assert.equal(p.postgres.outcome, 'refused_read_empty');
+  assert.equal(readCallsTo('/ti-tools/profile-write').length, 0);
+});
+
+test('R10 (D8): a stale base is reported with both revisions and nothing is written', async () => {
+  routes.read  = { status: 200, json: { existing: true, content: ROW, revision: 9 } };
+  routes.write = { status: 409, json: { ok: false, error: 'refused_stale_base_revision', outcome: 'refused_stale_base_revision',
+    message: 'This write was composed from revision 9, and the stored profile is at revision 10.', base_revision: 9, current_revision: 10 } };
+  const result = await handleProfileWritePerson({ person_name: 'Brian', profile_content: '## Brian\nNew bio.', change_note: 'x' }, CTX);
+  const p = payloadOf(result);
+  assert.equal(p.success, false);
+  assert.equal(p.postgres.outcome, 'refused_stale_base_revision');
+  assert.deepEqual([p.postgres.base_revision, p.postgres.current_revision], [9, 10]);
+  assert.match(p.note, /read at revision 9, now 10/);
+  assert.equal(readCallsTo('/ti-tools/profile-write').length, 1, 'refused once, not retried');
+  assert.ok(!existsSync(PROFILES_PATH));
+});
+
+test('R9: a person not yet in the row is appended; a payload with two level-2 headings is refused unsent', async () => {
+  routes.read  = { status: 200, json: { existing: true, content: ROW, revision: 9 } };
+  const added = await handleProfileWritePerson({ person_name: 'Mila', profile_content: '## Mila\nGrade 6.', change_note: 'x' }, CTX);
+  const a = payloadOf(added);
+  assert.deepEqual([a.postgres.sections_substituted, a.postgres.sections_added], [[], ['Mila']]);
+  assert.equal(readCallsTo('/ti-tools/profile-write')[0].body.content, `${ROW}\n\n## Mila\nGrade 6.`);
+  calls = [];
+  const two = await handleProfileWritePerson({ person_name: 'Brian', profile_content: '## Brian\nNew.\n\n## Reliability flags - 2026-09-27 addendum\nChanged.', change_note: 'x' }, CTX);
+  const t2 = payloadOf(two);
+  assert.equal(t2.postgres.outcome, 'refused_compose');
+  assert.match(t2.note, /carries 2 level-2/);
+  assert.equal(readCallsTo('/ti-tools/profile-write').length, 0);
+});
+
+test('R10: with no stored row the first write carries base_revision 0', async () => {
+  routes.read  = { status: 404, json: { existing: false, revision: 0 } };
+  await handleProfileWritePerson({ person_name: 'Brian', profile_content: '## Brian\nFirst.', change_note: 'x' }, CTX);
+  const w = readCallsTo('/ti-tools/profile-write')[0].body;
+  assert.deepEqual([w.base_revision, w.content], [0, '## Brian\nFirst.']);
+});
+
+test('R13 (D11): profile_read carries the visible count from the gateway, or says it is not computed here', async () => {
+  writeProfiles(ONE_PERSON);
+  routes.read = { status: 200, json: { existing: true, content: '## Brian\nFrom Postgres', revision: 4, freshness_line: 'Sessions started on this account since the last profile write: 12. The profile has not been written for 12 sessions.' } };
+  const p = payloadOf(await handleProfileRead({}, CTX));
+  assert.match(p.profile_freshness, /^Sessions started on this account since the last profile write: 12\./);
+  routes.read = { status: 404, json: { existing: false, revision: 0, freshness_line: 'Sessions started on this account since the last profile write: 3 (no profile write on record).' } };
+  const n = payloadOf(await handleProfileRead({}, CTX));
+  assert.equal(n.profile_freshness, 'Sessions started on this account since the last profile write: 3 (no profile write on record).', 'a 404 carries the count too');
+  routes.readReject = true;
+  const q = payloadOf(await handleProfileRead({}, CTX));
+  assert.equal(q.profile_freshness, 'Sessions since the last profile write: not computed on this surface (the gateway did not answer).');
+  const r = payloadOf(await handleProfileRead({}, null));
+  assert.match(r.profile_freshness, /not computed on this surface \(no tenant or user for this call\)/);
 });

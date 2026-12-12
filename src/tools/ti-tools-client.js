@@ -94,15 +94,21 @@ async function callGateway(method, path, { body = null, query = null, timeoutMs 
 
 /**
  * Read a user's profile from Postgres.
- * @returns {Promise<{existing:boolean, content?:string, revision?:number, updated_at?:string, source?:string}>}
- * @throws on network / non-(200|404) responses (caller falls back to volume).
+ *
+ * 13.55.0 (WORK-ORDER-2026-12-12-05 R10, R13): a 404 now passes the gateway's
+ * body through (from Gateway 2.429.0: revision, the base a first write sends,
+ * and freshness / freshness_line, the visible count). An older gateway sends
+ * none of them, and none is invented.
+ *
+ * @returns {Promise<{existing:boolean, content?:string, revision?:number, updated_at?:string, source?:string, freshness?:object, freshness_line?:string}>}
+ * @throws on network / non-(200|404) responses.
  */
 export async function profileReadRemote(tenantId, userId) {
   const { status, json } = await callGateway("POST", "/ti-tools/profile-read", {
     body: { tenant_id: tenantId, user_id: userId },
   });
   if (status === 200) return { existing: true, ...(json || {}) };
-  if (status === 404) return { existing: false };
+  if (status === 404) return { ...(json || {}), existing: false };
   const err = new Error(`profile-read failed: HTTP ${status}`);
   err.status = status;
   throw err;
@@ -110,13 +116,18 @@ export async function profileReadRemote(tenantId, userId) {
 
 /**
  * Write a user's profile to Postgres.
+ *
+ * 13.55.0 (WORK-ORDER-2026-12-12-05 R10): baseRevision, when given, is sent as
+ * base_revision; Gateway 2.429.0 refuses the write (409
+ * refused_stale_base_revision) unless it is the current revision.
+ *
  * @returns {Promise<object>} the gateway response body ({ ok, changed, revision, ... }).
  * @throws on network / non-2xx responses.
  */
-export async function profileWriteRemote({ tenantId, userId, mode, content, section, reason, source }) {
-  const { status, ok, json } = await callGateway("POST", "/ti-tools/profile-write", {
-    body: { tenant_id: tenantId, user_id: userId, mode, content, section, reason, source },
-  });
+export async function profileWriteRemote({ tenantId, userId, mode, content, section, reason, source, baseRevision }) {
+  const body = { tenant_id: tenantId, user_id: userId, mode, content, section, reason, source };
+  if (baseRevision !== undefined && baseRevision !== null) body.base_revision = baseRevision;
+  const { status, ok, json } = await callGateway("POST", "/ti-tools/profile-write", { body });
   if (!ok) {
     const err = new Error(`profile-write failed: HTTP ${status}`);
     err.status = status;
