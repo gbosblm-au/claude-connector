@@ -1,0 +1,107 @@
+{
+ "version": "13.57.0",
+ "previous": "13.56.0",
+ "work_orders": [
+  "WORK-ORDER-2026-12-13-01, Parts A, B and C (the connector's share). Part D is Gateway 2.430.0, a separate release (D14)."
+ ],
+ "rulings_quoted": {
+  "A1": "Honour it. The budget is not as critical as originally written (Brian Le Mon, 2026-12-13)",
+  "A2": "the 500 line specialist budget should be ignored. This is an artefact that is not relevant (Brian Le Mon, 2026-12-13)",
+  "A3": "remove the meta-gemini-counterpul - gemini will not be needed (Brian Le Mon, 2026-12-13)"
+ },
+ "companion_release": "Gateway 2.430.0 (Part D), independent of this release in both directions. MANIFEST_APPEND.json is NOT delivered: R1(a) is run on the volume by scripts/wo-2026-12-13-01-remove-module.mjs from the live file (Prohibition 1).",
+ "changed_files": {
+  "new": [
+   "CHANGELOG-v13.57.0.md",
+   "DELIVERY-v13.57.0.json",
+   "scripts/wo-2026-12-13-01-remove-module.mjs (R1 steps (a) and (b), R2, R3, R4, D4, Part H; dry run by default)",
+   "scripts/verify-wo-2026-12-13-01-mutations.mjs",
+   "src/tests/wo-2026-12-13-01-budget.test.js",
+   "src/tests/wo-2026-12-13-01-remove-module.test.js"
+  ],
+  "modified": [
+   "src/tools/skill-modular.js (budgetLines, exported: measured, then line_count, then line_count_estimate, then 20; the three layer5Budget charges and protectedSetReport use it; hydrateLineCounts measures every module into line_count_measured; R8 comment; protected_set.summary; lines_budgeted and overage_lines_budgeted replace lines_by_estimate and overage_lines_by_estimate)",
+   "src/tools/module-consistency.js (C-E always_load_module_lines and summary; the aggregate carries both)",
+   "src/tools/module-files.js (compileIntegrity guards always_load or mandatory: true, each entry with basis; referencesToId; D4.4 admits the last file of an id no manifest registers and nothing names, with a reason; the quarantine event records unregistered_last_file)",
+   "src/tools/module-file-tools.js (module_delete description: the floor and the last-file rule as they now are)",
+   "src/tools/skill-file-cache.js (two comments name line_count_measured)",
+   "scripts/mandatory-load-gate.mjs (stubBody: a stub module is as long as its entry states)",
+   "scripts/wo-2026-12-12-06-live-check.mjs (measureGuaranteed: per-module lines, module_lines, summary; budgetKeyLines and r1_budget.defined_at)",
+   "scripts/verify-wo-2026-12-02-03-mutations.mjs (the hash-pin pattern names 13.57.0; CHANGED)",
+   "src/tests/skill-budget-guard.test.js (CHANGED)",
+   "src/tests/mandatory-key.test.js (CHANGED)",
+   "src/tests/always-load-census.test.js (CHANGED)",
+   "src/tests/wo-2026-12-01-04-log-and-budget.test.js (CHANGED)",
+   "src/tests/module-files.test.js (five tests added: R11 two, R1(c) three)",
+   "package.json (13.57.0; wo-2026-12-13-01:mutations, wo-2026-12-13-01:remove-module)",
+   "package-lock.json (13.57.0)"
+  ]
+ },
+ "existing_tests_modified": [
+  {
+   "file": "src/tests/skill-budget-guard.test.js",
+   "change": "budgetFor calls the exported budgetLines; 'a manifest that already carries counts is untouched' becomes the R5 behaviour (a stated estimate is kept, the file is measured, the measurement is charged; a missing file is reported and its stated figure charged); three assertions read line_count_measured",
+   "why": "R5 reverses what the test pinned"
+  },
+  {
+   "file": "src/tests/mandatory-key.test.js",
+   "change": "C9 asserts lines_budgeted and overage_lines_budgeted from the measured files (302 + 3 = 305 lines, not the 800 the two entries estimate) and the protected_set.summary population",
+   "why": "R5, R7"
+  },
+  {
+   "file": "src/tests/always-load-census.test.js",
+   "change": "criterion-8 fixture budget 262 to 280; the hash pin names 13.57.0",
+   "why": "the always-load files measure 3 + 7 + 3 = 13 lines against 2 + 5 + 2 = 9 estimated, so a 12-line allowance no longer holds the floor plus garden; the property (cooking demoted, garden loaded) is unchanged"
+  },
+  {
+   "file": "src/tests/wo-2026-12-01-04-log-and-budget.test.js",
+   "change": "the loose reserve 245 to 244, and 245 asserted demoting",
+   "why": "the fixture's cooking file is 401 lines (400 plus the final newline countLines counts), estimated 400"
+  }
+ ],
+ "full_suite": {
+  "runner": "node /home/claude/tools/cc_suite.mjs <tree> <out.json> (node --test per file)",
+  "before": {
+   "artifact": "13.56.0 as delivered (rel/cc-1356), runs/cc-after-1356.json",
+   "files": 83,
+   "tests": 1457,
+   "pass": 1396,
+   "fail": 44,
+   "skipped": 17
+  },
+  "after": {
+   "artifact": "13.57.0, runs/cc-after-1357.json",
+   "files": 85,
+   "tests": 1476,
+   "pass": 1415,
+   "fail": 44,
+   "skipped": 17
+  },
+  "executed_delta": "+19: src/tests/module-files.test.js 38 to 43 (R11 two, R1(c) three); src/tests/wo-2026-12-13-01-budget.test.js 6 new; src/tests/wo-2026-12-13-01-remove-module.test.js 8 new. No file lost a test.",
+  "net_new_failures": 0,
+  "baseline_red_carried": "44, the same names before and after"
+ },
+ "mutation_runner": {
+  "this_order": "scripts/verify-wo-2026-12-13-01-mutations.mjs: 27/27 red, controls green",
+  "earlier_verifiers": "Every scripts/verify-*-mutations.mjs gives the same result on 13.57.0 as on 13.56.0, including the pre-existing non-greens (module-files WO-R5 74/75; tenax-2026-10-15 27/47; tenax-2026-10-17-03 0/12; 11-30-02 and 12-01-01 controls skip without their fixtures)."
+ },
+ "acceptance": {
+  "D1": "Not measured on the volume. The derived search and the falsifier are in the removal script; its R2 report names every hit.",
+  "D2": "Not measured on the volume. The script removes the id from meta-tenax-tool-priority's co_load (tested on a volume shaped like the live one).",
+  "D3": "Not measured on the volume. module_delete can now quarantine the last file of a de-registered, unreferenced id with a reason, and logs the hash (tested end to end after the script).",
+  "D4": "Not measured on the volume. The script compiles the gate queries plus a provider-tagged one on a copy of the volume before and after, and stops on any loss (tested on a fixture).",
+  "D5": "Met on fixtures: three discriminating tests red on 13.56.0, green on 13.57.0; mutations on each of the three charges red.",
+  "D6": "Met in code: C-E summary, protected_set.summary, measureGuaranteed summary state the figure with its population. The live figure is not measured here.",
+  "D7": "Not measured on the volume (operator: the 12-12-06 live check).",
+  "D8": "Partly. Where each key is read, at source in 13.57.0: max_compiled_lines and core_reserve_lines at src/tools/skill-modular.js:564-565 (resolveLineBudget; defaults 750 and 250), frame_lane_lines at :566, max_compiled_tokens at src/tools/skill-occupancy.js:85 (default 40,000); specialist_budget_lines and demotion_order are read by no code. The values and their MANIFEST.json lines are the live check's r1_budget.values and r1_budget.defined_at, run on the volume (operator).",
+  "D9": "Met: R11 test and its negative control, mutation-tested.",
+  "D13": "Met in code: C-E keeps the 40,000 policy ceiling in its sentence and fields; nothing raised.",
+  "D14": "Met: Part D is Gateway 2.430.0, a separate archive; no gateway file is in this release.",
+  "D15": "Not met here: no live claim is made; every live item is an operator step."
+ },
+ "queued_not_done": [
+  "R1 (a) to (c), R9, R10, R21 on the live volume (operator; commands in WO-2026-12-13-01-REPORT.md).",
+  "R19, the selfgov-self-calibration ruling (Brian).",
+  "R20, one line from Brian on whether 40,000 is still a constraint."
+ ]
+}

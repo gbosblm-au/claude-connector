@@ -20,9 +20,11 @@ const AL = 'src/tools/always-load-census.js';
 const C8 = 'scripts/criterion8-check.mjs';
 
 const MUTATIONS = [
+  // CHANGED (13.56.0, WORK-ORDER-2026-12-12-06 R6): the declared set also takes registrations carrying
+  // mandatory: true, so the line this mutation finds reads differently; the mutation is the same one.
   { claim: 'A4', name: 'the meta_always_load array is not walked as declared', pattern: 'the state the order found',
-    edits: [ { file: AL, find: '  const declared = sorted( [ ...metaAlwaysLoad.map( ( e ) => e.id ), ...registrations.filter( ( r ) => r.always_load ).map( ( r ) => r.id ) ] );',
-      replace: '  const declared = sorted( [ ...registrations.filter( ( r ) => r.always_load ).map( ( r ) => r.id ) ] );' } ] },
+    edits: [ { file: AL, find: '  const declared = sorted( [ ...metaAlwaysLoad.map( ( e ) => e.id ), ...registrations.filter( ( r ) => r.always_load || r.mandatory ).map( ( r ) => r.id ) ] );',
+      replace: '  const declared = sorted( [ ...registrations.filter( ( r ) => r.always_load || r.mandatory ).map( ( r ) => r.id ) ] );' } ] },
   { claim: 'A4', name: 'the array is tolerated as long as it agrees', pattern: 'the state the order found',
     edits: [ { file: AL, find: '  if ( metaAlwaysLoad.length ) {', replace: '  if ( false ) {' } ] },
   { claim: 'A4', name: 'the comparison is one-directional: loaded-but-not-registered passes', pattern: 'loaded but not registered fails',
@@ -51,7 +53,9 @@ const MUTATIONS = [
   { claim: 'C', name: 'an always_load demotion is not part of the criterion', pattern: 'over the token cap fails it',
     edits: [ { file: C8, find: '    pass: 0 === alwaysDemoted.length && 0 === alwaysMissing.length && expectedPresent && false === overCap,',
       replace: '    pass: expectedPresent && false !== overCap,' } ] },
-  { claim: '14', name: 'skill_compile is edited', pattern: 'carries the 13.51.0 hash',
+  // CHANGED (13.56.0): the pin's test now names the 13.56.0 hash; without this the pattern matched no test.
+  // CHANGED (13.57.0, WORK-ORDER-2026-12-13-01 R5): and now the 13.57.0 hash, for the same reason.
+  { claim: '14', name: 'skill_compile is edited', pattern: 'carries the 13.57.0 hash',
     edits: [ { file: 'src/tools/skill-modular.js', find: 'export function getModularPaths() {', replace: 'export function getModularPaths() { // edited' } ] },
 ];
 

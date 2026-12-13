@@ -1,9 +1,16 @@
-// src/tests/mandatory-load-gate.test.js  (claude-connector v13.55.0, WORK-ORDER-2026-12-12-05 R4)
+// src/tests/mandatory-load-gate.test.js  (claude-connector v13.56.0; first shipped in 13.55.0, WORK-ORDER-2026-12-12-05 R4)
 // ---------------------------------------------------------------------------
 // The standing mandatory-load gate (scripts/mandatory-load-gate.mjs), driven
-// through the real skill_compile handler on throwaway volumes. The fixture
-// reproduces the 1.4 shape in miniature: an always_load router whose co_load
-// takes the line budget from a mandatory module the query had selected.
+// through the real skill_compile handler on throwaway volumes.
+//
+// CHANGED (13.56.0, WORK-ORDER-2026-12-12-06 R4, R11). In 13.55.0 the eviction
+// fixture compiled against { budget: {} }, so the budget it tested was
+// whatever default skill-modular.js applied, and its eviction depended on
+// mandatory: true being ignored. Both premises are gone: the loader now reads
+// mandatory: true (R6), and the fixture writes its own budget into
+// MANIFEST.json. The eviction is now produced the only way it still can be,
+// by a change that takes the protection away (the R11 negative control), and
+// the test shows that removing the fixture's budget changes the outcome.
 // ---------------------------------------------------------------------------
 
 import { test } from 'node:test';
@@ -16,46 +23,77 @@ const G = await import( '../../scripts/mandatory-load-gate.mjs' );
 
 const mod = ( id, lines, extra = {} ) => ( { id, path: `modules/x/${ id }.md`, category: 'x', line_count_estimate: lines, triggers: {}, ...extra } );
 
-/** The router listed first, so its co_load is reached before the anchor's. */
-function manifest( { routerAlways, routerCoLoad } ) {
+/**
+ * The router listed first, so its co_load is reached before the anchor's.
+ * tools-priority (220 lines) reaches the compile only through the anchor's co_load.
+ */
+function append( { routerAlways, routerCoLoad, priorityMandatory } ) {
   return {
     manifest_append_version: 'fixture',
     modules: [
       mod( 'router', 30, { ...( routerAlways ? { always_load: true } : {} ), adjacency: { co_load: routerCoLoad } } ),
       mod( 'anchor', 131, { always_load: true, adjacency: { co_load: [ 'tools-priority' ] } } ),
-      mod( 'lexical', 95, { triggers: { keywords: [ 'python' ] } } ),
-      mod( 'tools-priority', 220, { mandatory: true } ),
-      mod( 'heavy', 100 ),
+      mod( 'lexical', 60, { triggers: { keywords: [ 'python' ] } } ),
+      mod( 'tools-priority', 220, { mandatory: priorityMandatory } ),
+      mod( 'heavy', 30 ),
     ],
   };
 }
-const BEFORE = manifest( { routerAlways: false, routerCoLoad: [] } );
+const BEFORE = append( { routerAlways: false, routerCoLoad: [], priorityMandatory: true } );
+const UNPROTECTED = append( { routerAlways: true, routerCoLoad: [ 'heavy' ], priorityMandatory: false } );
+const PROTECTED = append( { routerAlways: true, routerCoLoad: [ 'heavy' ], priorityMandatory: true } );
+// The fixture's own budget: 700 - 250 = 450 lines for specialists. The code default is 750 - 250 = 500.
+const BUDGETED = { budget: { max_compiled_lines: 700, core_reserve_lines: 250 }, modules: [] };
 const QUERIES = [ 'fix the python import' ];
+const gate = ( o ) => G.runMandatoryLoadGate( { compile: SM.handleSkillCompile, resolveLineBudget: SM.resolveLineBudget, queries: QUERIES, before: BEFORE, ...o } );
 
-test( 'R4: a co_load that takes a mandatory module\'s budget fails the gate, naming the module and the query', async () => {
-  const r = await G.runMandatoryLoadGate( { compile: SM.handleSkillCompile, before: BEFORE,
-    after: manifest( { routerAlways: true, routerCoLoad: [ 'heavy' ] } ), queries: QUERIES } );
+test( 'R11, C13: taking the protection away goes red under the fixture budget, naming the module and the query, and says which budget', async () => {
+  const r = await gate( { after: UNPROTECTED, manifest: BUDGETED, manifestOrigin: 'fixture' } );
   assert.equal( r.pass, false );
   assert.deepEqual( r.evicted, [ { id: 'tools-priority', query: 'fix the python import' } ] );
-  assert.ok( r.before[ 0 ].loaded.includes( 'tools-priority' ) );
-  assert.ok( ! r.after[ 0 ].loaded.includes( 'tools-priority' ) );
+  assert.deepEqual( [ r.budget.source, r.budget.values, r.budget.resolved.specialist_lines ], [ 'manifest', { max_compiled_lines: 700, core_reserve_lines: 250 }, 450 ] );
+  assert.equal( r.verdict_describes_production, false );
+  assert.deepEqual( r.protection_removed, [ 'tools-priority' ] );
 } );
 
-test( 'R4: the same router always_load without the co_load passes, and the router loads', async () => {
-  const r = await G.runMandatoryLoadGate( { compile: SM.handleSkillCompile, before: BEFORE,
-    after: manifest( { routerAlways: true, routerCoLoad: [] } ), queries: QUERIES } );
+test( 'R11, C13: restoring mandatory: true is green under the same budget', async () => {
+  const r = await gate( { after: PROTECTED, manifest: BUDGETED, manifestOrigin: 'fixture' } );
   assert.equal( r.pass, true );
-  assert.deepEqual( r.mandatory_modules, [ 'tools-priority' ] );
-  assert.ok( r.after[ 0 ].loaded.includes( 'router' ) );
-  assert.ok( ! r.after[ 0 ].loaded.includes( 'heavy' ) );
+  assert.ok( r.after[ 0 ].loaded.includes( 'tools-priority' ) );
+  assert.deepEqual( r.guarantee_unmet, [] );
 } );
 
-test( 'R4: the judge is per module and per query, and a module loaded in neither compile is a note, not an eviction', () => {
+test( 'R4, C6: the fixture writes its budget, and removing it changes the outcome', async () => {
+  const withBudget = await gate( { after: UNPROTECTED, manifest: BUDGETED, manifestOrigin: 'fixture' } );
+  const withoutBudget = await gate( { after: UNPROTECTED } );
+  assert.equal( withBudget.pass, false );
+  assert.equal( withoutBudget.pass, true, 'under the 500-line default the same change evicts nothing' );
+  assert.equal( withoutBudget.budget.resolved.specialist_lines, 500 );
+} );
+
+test( 'R3, C4: a run on the default budget says so, by value, and that the verdict does not describe production', async () => {
+  const r = await gate( { after: PROTECTED } );
+  assert.equal( r.budget.source, 'stub_default' );
+  assert.deepEqual( r.budget.values, {} );
+  assert.deepEqual( r.budget.defaults_applied_for, [ 'max_compiled_lines', 'core_reserve_lines' ] );
+  assert.equal( r.budget.describes_production, false );
+  assert.equal( r.verdict_describes_production, false );
+  assert.equal( r.budget.label, G.DEFAULT_BUDGET_LABEL );
+  assert.match( G.DEFAULT_BUDGET_LABEL, /does not describe production/ );
+} );
+
+test( 'R10: protected means always_load or mandatory: true, each with its basis', () => {
+  assert.deepEqual( G.protectedIdsOf( { modules: [ { id: 'a', always_load: true }, { id: 'b', mandatory: true }, { id: 'c', always_load: true, mandatory: true }, { id: 'd', mandatory: 'true' } ] } ),
+    [ { id: 'a', basis: 'always_load' }, { id: 'b', basis: 'mandatory' }, { id: 'c', basis: 'always_load+mandatory' } ] );
+} );
+
+test( 'R4: the judge is per module and per query; guarantee_unmet names every query a protected module missed after', () => {
   const v = G.judgeMandatoryLoad( [ 'a', 'b', 'c' ],
     [ { query: 'q1', loaded: [ 'a', 'b' ] }, { query: 'q2', loaded: [ 'a' ] } ],
     [ { query: 'q1', loaded: [ 'a' ] }, { query: 'q2', loaded: [ 'a' ] } ] );
   assert.equal( v.pass, false );
   assert.deepEqual( v.evicted, [ { id: 'b', query: 'q1' } ] );
   assert.deepEqual( v.never_loaded, [ 'c' ] );
+  assert.deepEqual( v.guarantee_unmet, [ { id: 'b', queries: [ 'q1', 'q2' ] }, { id: 'c', queries: [ 'q1', 'q2' ] } ] );
   assert.deepEqual( G.mandatoryIdsOf( { modules: [ { id: 'x', mandatory: true }, { id: 'y' } ] }, null ), [ 'x' ] );
 } );

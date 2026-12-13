@@ -45,7 +45,8 @@ const MUTATIONS = [
     edits: [ { file: PR, find: 'const payload = { ...volume.payload, profile_source: profileSource, profile_freshness: freshnessLine };', replace: 'const payload = { ...volume.payload, profile_source: profileSource };' } ] },
   { claim: 'R13', name: 'the client drops the 404 body (and with it the count)', pattern: 'profile_read carries the visible count',
     edits: [ { file: CL, find: '  if (status === 404) return { ...(json || {}), existing: false };', replace: '  if (status === 404) return { existing: false };' } ] },
-  { claim: 'R4', name: 'the gate does not count an eviction', test: GATE_TEST, pattern: 'takes a mandatory module',
+  // CHANGED (13.56.0, WORK-ORDER-2026-12-12-06 R4, R11): the eviction probe was rewritten around the negative control.
+  { claim: 'R4', name: 'the gate does not count an eviction', test: GATE_TEST, pattern: 'taking the protection away goes red',
     edits: [ { file: GATE, find: '    for ( const r of perModule[ id ] ) if ( r.before && ! r.after ) evicted.push( { id, query: r.query } );', replace: '' } ] },
 ];
 

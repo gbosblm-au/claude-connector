@@ -13,6 +13,11 @@
 //      MANIFEST_APPEND.json or a references/manifest/*.json fragment. The
 //      compile reads this, after the merge (layer0Mandatory: any merged entry
 //      with a truthy always_load). This is the surface that governs (A1).
+//      v13.56.0 (WORK-ORDER-2026-12-12-06 R6): layer0Mandatory also admits a
+//      merged entry carrying mandatory: true, so the registered and declared
+//      sets here are the compile's guaranteed set (always_load or
+//      mandatory: true). The frontmatter comparison (surface 3) stays about
+//      the always_load key alone: that is the key the frontmatter states.
 //   3. The module file's frontmatter always_load. A record of intent (A3); it
 //      governs nothing.
 //   4. CORE.md, loaded by path on every compile.
@@ -84,6 +89,7 @@ export function walkAlwaysLoadSurfaces( paths ) {
     for ( const m of Array.isArray( list ) ? list : [] ) {
       if ( ! m || ! m.id ) continue;
       registrations.push( { id: String( m.id ), source, path: m.path ? String( m.path ) : null, always_load: !! m.always_load,
+        mandatory: m.mandatory === true,
         reconciliation: m.always_load_reconciliation && typeof m.always_load_reconciliation === 'object' ? m.always_load_reconciliation : null } );
     }
   };
@@ -100,10 +106,12 @@ export function walkAlwaysLoadSurfaces( paths ) {
     return { path, id: registeredAs || basename( path ).replace( /\.md$/i, '' ), registered_as: registeredAs };
   } );
 
-  // The compile's view: the merged manifest, and layer0Mandatory's rule (any merged entry with a truthy always_load).
+  // The compile's view: the merged manifest, and layer0Mandatory's rule (any merged entry with a truthy
+  // always_load or, from v13.56.0, mandatory: true).
   const merged = loadMergedManifest( paths, ( p, fb ) => readJson( p, fb ), { quiet: true } ).manifest;
-  const registered = sorted( ( merged.modules || [] ).filter( ( m ) => m && m.always_load ).map( ( m ) => String( m.id ) ) );
-  const registeredSet = new Set( registered );
+  const registered = sorted( ( merged.modules || [] ).filter( ( m ) => m && ( m.always_load || m.mandatory === true ) ).map( ( m ) => String( m.id ) ) );
+  // The frontmatter states always_load, so it is compared with the always_load key alone.
+  const registeredSet = new Set( ( merged.modules || [] ).filter( ( m ) => m && m.always_load ).map( ( m ) => String( m.id ) ) );
 
   // Surface 3: the frontmatter of every registered module's file, beside the governing registration.
   const frontmatter = [];
@@ -121,7 +129,7 @@ export function walkAlwaysLoadSurfaces( paths ) {
         ? governing.always_load_reconciliation : null } );
   }
 
-  const declared = sorted( [ ...metaAlwaysLoad.map( ( e ) => e.id ), ...registrations.filter( ( r ) => r.always_load ).map( ( r ) => r.id ) ] );
+  const declared = sorted( [ ...metaAlwaysLoad.map( ( e ) => e.id ), ...registrations.filter( ( r ) => r.always_load || r.mandatory ).map( ( r ) => r.id ) ] );
   return {
     meta_always_load: metaAlwaysLoad, registrations, frontmatter, declared, registered,
     core: { path: paths.coreFile, present: existsSync( paths.coreFile ) }, merged, fragments_skipped: skipped,

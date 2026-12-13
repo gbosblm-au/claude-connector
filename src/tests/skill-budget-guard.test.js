@@ -4,7 +4,13 @@
 //
 // ── What the guard is defending ───────────────────────────────────────────
 //
-// The module-selection budget reads `line_count_estimate || line_count || 20`.
+// v13.57.0 (WORK-ORDER-2026-12-13-01 R5): the budget charges budgetLines(),
+// which is line_count_measured || line_count || line_count_estimate || 20, and
+// hydrateLineCounts measures every module with a file into line_count_measured.
+// The tests below drive that exported function rather than a local copy of its
+// arithmetic, so they test what the budget charges.
+//
+// Before v13.57.0 the module-selection budget read `line_count_estimate || line_count || 20`.
 // That default is fine for one unmeasured module and catastrophic when every
 // module falls through: the budget believes a 4,000-line skill is 20 lines per
 // entry and admits far more than it can carry.
@@ -22,7 +28,7 @@ import { mkdtempSync, writeFileSync, mkdirSync, rmSync, chmodSync } from 'node:f
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-import { hydrateLineCounts } from '../tools/skill-modular.js';
+import { hydrateLineCounts, budgetLines } from '../tools/skill-modular.js';
 
 /**
  * A temporary ava volume with module files on disk.
@@ -44,9 +50,9 @@ function volume( files ) {
   return { dir, paths: { avaDir: `${ dir }/` } };
 }
 
-/** The budget's own arithmetic, so the tests measure what it will measure. */
+/** The budget's own charge (the exported function, not a copy of it). */
 function budgetFor( module ) {
-  return module?.line_count_estimate || module?.line_count || 20;
+  return budgetLines( module );
 }
 
 const BIG = Array.from( { length: 400 }, ( _, i ) => `line ${ i }` ).join( '\n' );
@@ -79,9 +85,12 @@ test( 'a manifest with no line-count data is sized from the real files', () => {
   assert.equal( budgetFor( manifest.modules[ 1 ] ), 3 );
 } );
 
-test( 'a manifest that already carries counts is untouched', () => {
-  // AC 2. The healthy case must cost nothing: the loop short-circuits before it
-  // reaches the disk.
+test( 'R5 (v13.57.0): a stated figure is kept, the file is measured, and the measurement is what the budget charges', () => {
+  // AC 2 as amended by WORK-ORDER-2026-12-13-01 R5. Until v13.56.0 an entry
+  // that stated a figure was never measured and the estimate was charged; the
+  // estimates drift from the files (C-I: 216 of 229), so that short-circuit is
+  // gone. A stated figure stays as written and is the fallback only where no
+  // file can be measured.
   const { paths } = volume( { 'modules/a.md': BIG } );
 
   const manifest = { modules: [
@@ -91,14 +100,19 @@ test( 'a manifest that already carries counts is untouched', () => {
 
   const result = hydrateLineCounts( manifest, paths );
 
-  assert.equal( result.measured, 0, 'nothing was read' );
+  assert.equal( result.measured, 1, 'the file that exists was measured' );
   assert.equal( manifest.modules[ 0 ].line_count_estimate, 120,
     'a declared estimate is not overwritten by a measurement' );
-  assert.equal( manifest.modules[ 1 ].line_count, 45 );
+  assert.equal( manifest.modules[ 0 ].line_count_measured, 400 );
+  assert.equal( budgetFor( manifest.modules[ 0 ] ), 400,
+    'the budget charges the 400 measured lines, not the 120 estimated' );
 
-  // And b.md does not exist on disk, yet nothing was reported missing --
-  // because the guard never looked, which is the point.
-  assert.deepEqual( result.unmeasured, [] );
+  // b.md does not exist: it is reported, and its stated figure is charged.
+  assert.equal( manifest.modules[ 1 ].line_count, 45 );
+  assert.equal( manifest.modules[ 1 ].line_count_measured, undefined );
+  assert.equal( budgetFor( manifest.modules[ 1 ] ), 45 );
+  assert.equal( result.unmeasured.length, 1 );
+  assert.match( result.unmeasured[ 0 ], /^b \(file missing\)$/ );
 } );
 
 test( 'a module whose file is missing compiles and is reported', () => {
@@ -114,7 +128,7 @@ test( 'a module whose file is missing compiles and is reported', () => {
   assert.match( result.unmeasured[ 0 ], /gone/ );
   assert.match( result.unmeasured[ 0 ], /file missing/ );
 
-  assert.equal( manifest.modules[ 0 ].line_count, undefined,
+  assert.equal( manifest.modules[ 0 ].line_count_measured, undefined,
     'the module is left untouched, not zeroed' );
   assert.equal( budgetFor( manifest.modules[ 0 ] ), 20,
     'so the existing default applies and it remains selectable' );
@@ -132,7 +146,7 @@ test( 'a module measured as zero is NOT written as zero', () => {
   const manifest = { modules: [ { id: 'empty', path: 'modules/empty.md' } ] };
   hydrateLineCounts( manifest, paths );
 
-  assert.notEqual( manifest.modules[ 0 ].line_count, 0,
+  assert.notEqual( manifest.modules[ 0 ].line_count_measured, 0,
     'an empty module never becomes a free module' );
   assert.equal( budgetFor( manifest.modules[ 0 ] ), 20 );
 } );
@@ -182,7 +196,7 @@ test( 'malformed manifest entries are skipped, not thrown on', () => {
   ] };
 
   assert.doesNotThrow( () => hydrateLineCounts( manifest, paths ) );
-  assert.equal( manifest.modules[ 4 ].line_count, 2, 'the valid entry is still measured' );
+  assert.equal( manifest.modules[ 4 ].line_count_measured, 2, 'the valid entry is still measured' );
 } );
 
 test( 'a manifest with no modules array is handled', () => {

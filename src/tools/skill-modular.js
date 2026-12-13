@@ -349,12 +349,27 @@ function detectTriggerConditions(query) {
   return [...new Set(conditions)];
 }
 
-function layer0Mandatory(manifest, dispatchRules, conditions) {
+/**
+ * Layer 0: the modules every compile admits before any scoring.
+ *
+ * v13.56.0 (WORK-ORDER-2026-12-12-06 R6; Brian's ruling A1, 2026-12-13:
+ * "Honour it."): an entry-level `"mandatory": true` is now read here, with the
+ * same effect as `always_load`: the module is admitted on every compile and is
+ * tier 1 in layer5Budget, so the line budget never demotes it. The key that is
+ * there is read; nothing is copied into always_load in either manifest
+ * (Prohibition 1). Until this release no code read the key, so the eleven
+ * registrations carrying it without always_load loaded only when their
+ * triggers selected them, and the budget could demote them. Strictly true:
+ * a string "true" or any other truthy value is not the key.
+ *
+ * Exported for the pure test (C8).
+ */
+export function layer0Mandatory(manifest, dispatchRules, conditions) {
   const mandatorySet = new Set();
 
-  // Always load metas
+  // Always load metas, and (v13.56.0) every registration carrying mandatory: true
   for (const module of manifest.modules || []) {
-    if (module.always_load) mandatorySet.add(module.id);
+    if (module.always_load || module.mandatory === true) mandatorySet.add(module.id);
   }
 
   // Condition-based mandatory
@@ -565,6 +580,34 @@ export function resolveLineBudget(budget) {
   return { maxLines, coreLines, frameLaneLines: lane, specialistLines: maxLines - coreLines - lane, problem };
 }
 
+/**
+ * The line count the budget charges for a module.
+ *
+ * v13.57.0 (WORK-ORDER-2026-12-13-01 R5): a measured figure wins. Until this
+ * release all three charges read `line_count_estimate || line_count || 20`, so
+ * the hand-written estimate was tried before the measurement, and
+ * hydrateLineCounts measured only the entries that stated no figure at all.
+ * skill_consistency_audit C-I found the estimate drifting in 216 of the 229
+ * modules that state it, up to 5.83 times the file (rapport-register-calibration:
+ * 65 by estimate, 156 real lines).
+ *
+ * R8, the direction of that drift: the estimates under-count, so the total the
+ * budget sees is smaller than the load it admits. The budget therefore crosses
+ * its ceiling later than it should and demotes less often than it should. It is
+ * permissive, not aggressive, and every verdict it gave about what fits was
+ * optimistic. Measuring first makes the budget charge what is concatenated.
+ *
+ * Order: line_count_measured (hydrateLineCounts, from the file the compile
+ * opens), then line_count, then line_count_estimate, then 20 for a module with
+ * no readable file and no figure.
+ *
+ * @param {object|undefined} module A merged manifest entry.
+ * @returns {number}
+ */
+export function budgetLines(module) {
+  return module?.line_count_measured || module?.line_count || module?.line_count_estimate || 20;
+}
+
 function layer5Budget(manifest, finalCandidates, mandatorySet, highConfidenceSet, priorSet = new Set()) {
   const budget = manifest.budget || {};
   // v13.42.0: the frame lane is reserved out of the ceiling (resolveLineBudget).
@@ -579,7 +622,7 @@ function layer5Budget(manifest, finalCandidates, mandatorySet, highConfidenceSet
 
   for (const id of candidates) {
     const module = moduleMap[id];
-    totalEstimate += module?.line_count_estimate || module?.line_count || 20;
+    totalEstimate += budgetLines(module);
   }
 
   if (totalEstimate <= specialistBudget) return candidates;
@@ -600,13 +643,13 @@ function layer5Budget(manifest, finalCandidates, mandatorySet, highConfidenceSet
   let currentTotal = 0;
   for (const id of surviving) {
     const module = moduleMap[id];
-    currentTotal += module?.line_count_estimate || module?.line_count || 20;
+    currentTotal += budgetLines(module);
   }
 
   const result = [...surviving];
   for (const id of demotion) {
     const module = moduleMap[id];
-    const lineEst = module?.line_count_estimate || module?.line_count || 20;
+    const lineEst = budgetLines(module);
     if (currentTotal + lineEst <= specialistBudget) {
       result.push(id);
       currentTotal += lineEst;
@@ -633,7 +676,15 @@ function applyLearnedLinkages(dispatchRules, query, candidates) {
 }
 
 /**
- * Fill in `line_count` for any module the manifest did not measure.
+ * Measure every module's line count from its file, into `line_count_measured`.
+ *
+ * v13.57.0 (WORK-ORDER-2026-12-13-01 R5): until this release only the modules
+ * with no stated figure were measured, into `line_count`, and the budget read
+ * the stated estimate first. Now every module with a readable file is measured
+ * and budgetLines charges the measurement first. Where the text below speaks
+ * of the old short-circuit or of `line_count`, it describes v13.18.0 to
+ * v13.56.0; the cost now is one memoised stat per module per compile after the
+ * first read, with the skill file cache enabled.
  *
  * Fix 2, Compile Budget Code Guard (v13.18.0).
  *
@@ -678,8 +729,15 @@ export function hydrateLineCounts(manifest, paths) {
   const unmeasured = [];
   let measured = 0;
 
+  // v13.57.0 (WORK-ORDER-2026-12-13-01 R5): every entry with a path is
+  // measured, including the ones that state line_count_estimate or
+  // line_count, and the measurement is written to line_count_measured, which
+  // budgetLines charges first. A stated figure is kept as written; it is only
+  // the budget's fallback now. The read is memoised by mtime and size
+  // (cachedLineCount), so with the skill file cache enabled (the default) a
+  // compile after the first costs a stat per module, not a read.
   for (const m of (manifest && manifest.modules) || []) {
-    if (!m || m.line_count_estimate || m.line_count || !m.path) continue;
+    if (!m || !m.path) continue;
 
     const modulePath = paths.avaDir + m.path;
     if (existsSync(modulePath)) {
@@ -689,7 +747,7 @@ export function hydrateLineCounts(manifest, paths) {
         // the budget. Now memoised per mtime.
         const count = cachedLineCount(modulePath, countLines);
         if (count > 0) {
-          m.line_count = count;
+          m.line_count_measured = count;
           measured += 1;
         } else {
           // NOT written as 0. A zero-cost module is always selectable, so the
@@ -711,9 +769,8 @@ export function hydrateLineCounts(manifest, paths) {
   }
 
   if (unmeasured.length) {
-    log('warn', `compileSkill: ${unmeasured.length} module(s) have no line-count data `
-      + `and no readable file, so the budget is using the default estimate for them. `
-      + `Repair the manifest for: ${unmeasured.join(', ')}`);
+    log('warn', `compileSkill: ${unmeasured.length} module(s) could not be measured, so the budget `
+      + `charges the manifest's stated figure or the default for them: ${unmeasured.join(', ')}`);
   }
 
   return { measured, unmeasured };
@@ -919,6 +976,11 @@ function compileSkill(query, contextHint, paths, personPrior = null, moduleAcces
   // the copy a delete protects is by construction the copy loaded here. Its
   // compile form applies this loop's own rule (the last merged entry for the
   // id, avaDir + entry.path); the selection above is untouched.
+  // v13.56.0 (R7): the bytes of each module file as assembled, for the
+  // protected-set report. Measured from the file read, never from
+  // line_count_estimate (Prohibition 3).
+  const assembledBytes = {};
+  const notAssembled = [];
   for (const id of orderedIds) {
     const module = moduleMap[id];
     if (!module) continue;
@@ -927,7 +989,9 @@ function compileSkill(query, contextHint, paths, personPrior = null, moduleAcces
       const content = cachedReadFile(modulePath);
       parts.push('\n\n' + content);
       assembly.push(measurePart(id, 'module', '\n\n' + content, module.path));
+      assembledBytes[id] = Buffer.byteLength(content, 'utf8');
     } else {
+      notAssembled.push(id);
       log('warn', `skill-modular: module file not found: ${modulePath}`);
     }
   }
@@ -973,6 +1037,18 @@ function compileSkill(query, contextHint, paths, personPrior = null, moduleAcces
   const lineBudget = resolveLineBudget(budget);
   if (lineBudget.problem) log('warn', `skill-modular: ${lineBudget.problem}`);
 
+  // v13.56.0 (WORK-ORDER-2026-12-12-06 R7): the protected set and what it
+  // costs. layer5Budget never demotes tier 1, so when the protected set alone
+  // exceeds a ceiling the compile proceeds and loads all of it; this reports
+  // the aggregate as a measurement. It never refuses and never truncates.
+  const protectedSet = protectedSetReport({
+    mandatorySet, survivingSet: new Set(survivingIds), orderedIds, notAssembled, assembly, assembledBytes,
+    moduleMap, lineBudget, tokenCap: compileTokenCap(manifest),
+  });
+  if (protectedSet.over_line_ceiling || protectedSet.over_token_cap) {
+    log('info', `skill-modular: ${protectedSet.note}`);
+  }
+
   return {
     compiled,
     modules_loaded:          [...orderedIds, selfCheckId],
@@ -994,6 +1070,77 @@ function compileSkill(query, contextHint, paths, personPrior = null, moduleAcces
     },
     token_cap:               compileTokenCap(manifest),
     person_prior_cut:        priorCut,
+    protected_set:           protectedSet,
+  };
+}
+
+/**
+ * v13.56.0 (WORK-ORDER-2026-12-12-06 R7): the protected set's measured size
+ * against the ceilings in force. Pure, from what the compile already holds.
+ *
+ * Bytes are the module files as read; tokens are the compile's assembly
+ * estimate (measurePart, ceil(chars / 4)) for the same parts; lines are
+ * counted in the assembled text. The line ceiling is the dispatcher's
+ * specialist allowance, compared against what budgetLines charges (from
+ * v13.57.0 the measured count wherever a file exists), reported as
+ * lines_budgeted beside the measured lines. `summary` states the figure with
+ * its population in one sentence (WORK-ORDER-2026-12-13-01 R7).
+ *
+ * @returns {object}
+ */
+export function protectedSetReport({ mandatorySet, survivingSet, orderedIds, notAssembled = [], assembly, assembledBytes, moduleMap, lineBudget, tokenCap }) {
+  // meta-self-check is appended separately on every compile and measured
+  // nowhere in the assembly, so it is outside this report (as in C-E).
+  const ids = [...mandatorySet].filter((id) => moduleMap[id] && id !== 'meta-self-check').sort();
+  const loaded = ids.filter((id) => orderedIds.includes(id) && !notAssembled.includes(id));
+  const parts = assembly.filter((p) => p.role === 'module' && loaded.includes(p.id));
+  const bytes = loaded.reduce((n, id) => n + (assembledBytes[id] || 0), 0);
+  const tokens = parts.reduce((n, p) => n + p.tokens_est, 0);
+  const linesMeasured = parts.reduce((n, p) => n + p.lines, 0);
+  // v13.57.0 (WORK-ORDER-2026-12-13-01 R5): the figure the budget charges,
+  // which is the measured line count wherever a file was measured.
+  const linesBudgeted = ids.reduce((n, id) => n + budgetLines(moduleMap[id]), 0);
+  const ceilingLines = lineBudget.specialistLines;
+  const overLines = linesBudgeted > ceilingLines;
+  const overTokens = tokens > tokenCap.cap;
+  // v13.57.0 (R7): the population, stated in the same sentence as the figure.
+  const basisOf = (id) => {
+    const m = moduleMap[id] || {};
+    if (m.always_load && m.mandatory === true) return 'both';
+    if (m.always_load) return 'always_load';
+    if (m.mandatory === true) return 'mandatory';
+    return 'rule';
+  };
+  const count = (b) => ids.filter((id) => basisOf(id) === b).length;
+  const summary = `The guaranteed set for this compile is ${ids.length} module(s) `
+    + `(${count('always_load')} always_load, ${count('mandatory')} mandatory: true only, ${count('both')} carrying both, `
+    + `${count('rule')} admitted by mandatory_for_triggers or DISPATCH_RULES layer0; registrations merged from MANIFEST.json, `
+    + `MANIFEST_APPEND.json and every fragment; meta-self-check and CORE.md excluded), of which ${loaded.length} loaded, measured from their files at `
+    + `${linesMeasured} lines, ${bytes} bytes and about ${tokens} estimated tokens.`;
+  const notes = [];
+  if (overLines) notes.push(`the protected set (${ids.length} modules, ${linesBudgeted} lines as the budget charges them, ${linesMeasured} measured in the assembly) exceeds the ${ceilingLines}-line specialist allowance by ${linesBudgeted - ceilingLines}; every protected module loaded`);
+  if (overTokens) notes.push(`the protected set's ${tokens} estimated tokens exceed the ${tokenCap.cap}-token cap by ${tokens - tokenCap.cap}; loaded whole`);
+  return {
+    rule: 'always_load: true or mandatory: true on the registration, or admitted by mandatory_for_triggers / DISPATCH_RULES layer0 for this query',
+    ids,
+    loaded,
+    not_loaded: ids.filter((id) => !loaded.includes(id)).map((id) => ({
+      id, why: notAssembled.includes(id) ? 'no file at the resolved path' : (survivingSet.has(id) ? 'not assembled' : 'removed by the module access filter'),
+    })),
+    bytes,
+    tokens_est: tokens,
+    lines_measured: linesMeasured,
+    lines_budgeted: linesBudgeted,
+    summary,
+    line_ceiling: { specialist_lines: ceilingLines, max_lines: lineBudget.maxLines, core_reserve_lines: lineBudget.coreLines },
+    over_line_ceiling: overLines,
+    overage_lines_budgeted: overLines ? linesBudgeted - ceilingLines : 0,
+    token_cap: tokenCap.cap,
+    token_cap_source: tokenCap.source,
+    over_token_cap: overTokens,
+    overage_tokens: overTokens ? tokens - tokenCap.cap : 0,
+    policy: 'Over a ceiling the compile proceeds and loads every protected module; it reports the overage and never refuses or truncates (WORK-ORDER-2026-12-12-06 R7).',
+    note: notes.length ? `[compile] ${notes.join('; ')}` : null,
   };
 }
 
@@ -1224,6 +1371,8 @@ export async function handleSkillCompile(args, context = null) {
           additions_content: '',
           additions_note: 'No pending additions in modular mode. Use skill_write_addition for IFA cycle additions to canonical SKILL.md.',
           occupancy,
+          // v13.56.0 (WORK-ORDER-2026-12-12-06 R7): the protected set, measured.
+          protected_set:           result.protected_set,
         }, null, 2),
       }],
     };

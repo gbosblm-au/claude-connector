@@ -512,6 +512,60 @@ test( 'D4.4: the last file for an id is refused', async () => {
   } finally { vol.done(); }
 } );
 
+// v13.57.0 (WORK-ORDER-2026-12-13-01 R1 step (c)): the last file of an id
+// that steps (a) and (b) have de-registered and unlinked from every co_load.
+test( 'R1(c): the last file of an id a manifest still registers is refused, naming the registration', async () => {
+  const body = '# g\n';
+  const vol = volume( { files: { 'modules/meta/g.md': body }, append: [ { id: 'g', path: 'modules/meta/g.md', mandatory: true } ] } );
+  try {
+    await on( vol, async () => {
+      const r = await refused( vol, { file: 'modules/meta/g.md', expected_sha256: sha( body ), reason: 'removed by Brian' }, 'last_file_for_id' );
+      assert.deepEqual( r.refusals.find( ( x ) => x.code === 'last_file_for_id' ).registered_in, [ 'MANIFEST_APPEND.json' ] );
+      assert.ok( r.refusals.some( ( x ) => x.code === 'registered_in_frozen_manifest' ) );
+    } );
+  } finally { vol.done(); }
+} );
+
+test( 'R1(c): de-registered but still named in another entry\'s co_load is refused as half a removal', async () => {
+  const body = '# g\n';
+  const vol = volume( { files: { 'modules/meta/g.md': body, 'modules/meta/tp.md': '# tp\n' },
+    append: [ { id: 'tp', path: 'modules/meta/tp.md', adjacency: { co_load: [ 'other', 'g' ] } } ] } );
+  try {
+    await on( vol, async () => {
+      const r = await refused( vol, { file: 'modules/meta/g.md', expected_sha256: sha( body ), reason: 'removed by Brian' }, 'last_file_for_id' );
+      assert.deepEqual( r.refusals.find( ( x ) => x.code === 'last_file_for_id' ).referenced_by, [ { where: 'MANIFEST_APPEND.json', id: 'tp' } ] );
+    } );
+  } finally { vol.done(); }
+} );
+
+test( 'R1(c): de-registered, named nowhere, with a reason: quarantined, logged, and restorable byte for byte', async () => {
+  const body = '# g\nbody\n';
+  // tp names g-v2, which is a different id: the match is on the whole token.
+  const vol = volume( { files: { 'modules/meta/g.md': body, 'modules/meta/tp.md': '# tp\n' },
+    append: [ { id: 'tp', path: 'modules/meta/tp.md', adjacency: { co_load: [ 'g-v2' ] } } ] } );
+  try {
+    await on( vol, async () => {
+      const noReason = await refused( vol, { file: 'modules/meta/g.md', expected_sha256: sha( body ) }, 'last_file_for_id' );
+      assert.equal( noReason.refusals.find( ( x ) => x.code === 'last_file_for_id' ).reason_required, true );
+      const dry = await del( { file: 'modules/meta/g.md', expected_sha256: sha( body ), reason: 'removed by Brian' } );
+      assert.equal( dry.done, false );
+      assert.deepEqual( dry.refusals || [], [], JSON.stringify( dry.refusals ) );
+      const r = await del( { file: 'modules/meta/g.md', confirm: true, dry_run: false, expected_sha256: sha( body ), reason: 'removed by Brian' } );
+      assert.equal( r.done, true, JSON.stringify( r.refusals ) );
+      assert.equal( existsSync( join( vol.ava, 'modules/meta/g.md' ) ), false );
+      assert.ok( existsSync( join( vol.ava, 'quarantine', 'modules/meta/g.md' ) ) );
+      const ev = events( { id: 'g' } ).events.pop();
+      assert.equal( ev.action, 'quarantined' );
+      assert.equal( ev.sha256, sha( body ) );
+      assert.equal( ev.reason, 'removed by Brian' );
+      assert.equal( ev.unregistered_last_file, true );
+      const back = await restore( { file: 'quarantine/modules/meta/g.md', confirm: true, dry_run: false } );
+      assert.equal( back.done, true, JSON.stringify( back.refusals ) );
+      assert.equal( readFileSync( join( vol.ava, 'modules/meta/g.md' ), 'utf8' ), body );
+    } );
+  } finally { vol.done(); }
+} );
+
 test( 'D4.5 / 8.15: divergent copies are refused naming all three hashes; acknowledged, exactly one file moves', async () => {
   const vol = angstVolume();
   try {
@@ -552,6 +606,42 @@ test( 'D4.6: an always_load module that would stop resolving is refused', async 
   try {
     await on( vol, () => refused( vol, { file: 'modules/a/always.md', expected_sha256: sha( body ) }, 'always_load_floor' ) );
   } finally { vol.done(); }
+} );
+
+// v13.57.0 (WORK-ORDER-2026-12-13-01 R11): the floor is the compile's
+// guaranteed set, always_load OR mandatory: true (layer0Mandatory, v13.56.0).
+test( 'R11: a mandatory: true module that would stop resolving is refused at the floor, with its basis named', async () => {
+  const body = '# mand\n';
+  const vol = volume( { files: { 'modules/a/mand.md': body, 'modules/modules/a/mand.md': body },
+    fragments: { '10-a.json': [ { id: 'mand', path: 'modules/a/mand.md', mandatory: true } ] } } );
+  try {
+    await on( vol, async () => {
+      const integrity = MF.compileIntegrity( MF.buildModuleSnapshot() );
+      assert.deepEqual( integrity.always_load.map( ( a ) => [ a.id, a.basis ] ), [ [ 'mand', 'mandatory' ] ] );
+      const r = await refused( vol, { file: 'modules/a/mand.md', expected_sha256: sha( body ) }, 'always_load_floor' );
+      const floor = r.refusals.find( ( x ) => x.code === 'always_load_floor' );
+      assert.deepEqual( floor.always_load_ids, [ 'mand' ] );
+      assert.match( floor.message, /guaranteed \(always_load or mandatory: true\)/ );
+    } );
+  } finally { vol.done(); }
+} );
+
+test( 'R11 negative control: the same move without mandatory, or with mandatory as the string "true", is not a floor refusal', async () => {
+  for ( const flag of [ {}, { mandatory: 'true' }, { mandatory: false } ] ) {
+    const body = '# plain\n';
+    const vol = volume( { files: { 'modules/a/plain.md': body, 'modules/modules/a/plain.md': body },
+      fragments: { '10-a.json': [ { id: 'plain', path: 'modules/a/plain.md', ...flag } ] } } );
+    try {
+      await on( vol, async () => {
+        const integrity = MF.compileIntegrity( MF.buildModuleSnapshot() );
+        assert.deepEqual( integrity.always_load, [], `not guaranteed with ${ JSON.stringify( flag ) }` );
+        // Still refused, because the module would stop loading at all
+        // (live_copy_no_replacement); the floor code is what R11 adds.
+        const r = await refused( vol, { file: 'modules/a/plain.md', expected_sha256: sha( body ) }, 'live_copy_no_replacement' );
+        assert.equal( r.refusals.some( ( x ) => x.code === 'always_load_floor' ), false, JSON.stringify( flag ) );
+      } );
+    } finally { vol.done(); }
+  }
 } );
 
 test( 'fail closed: a file registered in MANIFEST.json (frozen) is refused rather than left registered and missing', async () => {

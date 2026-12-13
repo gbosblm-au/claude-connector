@@ -27,8 +27,9 @@
 // WHERE THE TIME ACTUALLY GOES
 // ===========================================================================
 //
-// hydrateLineCounts() walks every module in the manifest and, for any entry
-// without a declared line count, reads the whole file to count its lines. That
+// hydrateLineCounts() walks every module in the manifest and reads the whole
+// file to count its lines (from v13.57.0 every entry with a path, into
+// line_count_measured; before, only entries without a declared count). That
 // is a full read of the module set on EVERY compile, before a single module has
 // been selected, purely to feed the budget calculation.
 //
@@ -168,7 +169,7 @@ export function cachedReadFile( path ) {
  * ── The returned object is a deep copy ───────────────────────────────────
  *
  * compileSkill mutates what readJsonFile returns: hydrateLineCounts writes
- * `m.line_count` onto manifest entries, and fragment dispatch rules are merged
+ * `m.line_count_measured` (before v13.57.0, `m.line_count`) onto manifest entries, and fragment dispatch rules are merged
  * into `dispatchRules.learned_linkages.rules` in memory. Handing out the cached
  * object itself would let one compile's mutations leak into the next -- line
  * counts would look measured when they were not, and fragment rules would

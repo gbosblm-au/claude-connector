@@ -148,7 +148,11 @@ describe( 'A5: the floor is the union over what loaded, CORE included, in lines 
 
 describe( 'criterion 8 restated (item C): the three-part property, per query', () => {
   test( 'a small line budget demotes a specialist and the criterion still passes; the demotion is reported per module', async () => {
-    volume( { emDashRegistered: true, intentReconciliation: RECORDED, budget: { max_compiled_lines: 262, core_reserve_lines: 250, max_compiled_tokens: 100000 } } );
+    // CHANGED (13.57.0, WORK-ORDER-2026-12-13-01 R5): the budget now charges measured lines. The always-load
+    // files here measure 3 + 7 + 3 = 13 lines (their estimates said 2 + 5 + 2), so the old 12-line allowance
+    // (262 - 250) no longer holds even the floor plus garden. 280 gives 30 lines: the floor and garden (3)
+    // fit, cooking (400 measured) does not, which is the property the test is about.
+    volume( { emDashRegistered: true, intentReconciliation: RECORDED, budget: { max_compiled_lines: 280, core_reserve_lines: 250, max_compiled_tokens: 100000 } } );
     const res = await SM.handleSkillCompile( { query: 'garden and cooking', module_access_level: 'full' } );
     const body = JSON.parse( res.content[ 0 ].text );
     const always = [ 'meta-em-dash', 'meta-self-check', 'meta-trigger' ];
@@ -182,10 +186,17 @@ describe( 'criterion 8 restated (item C): the three-part property, per query', (
 describe( 'scope: the compile files are the ones this release says they are', () => {
   // v13.51.0: WORK-ORDER-2026-12-02-04 changes skill-modular.js by Brian's instruction (D1, D2, F1, F2);
   // the pin now names that file as changed in 13.51.0. skill-occupancy.js is still 13.49.0's.
-  test( 'skill-modular.js carries the 13.51.0 hash and skill-occupancy.js the 13.49.0 hash', async () => {
+  // CHANGED (13.56.0, WORK-ORDER-2026-12-12-06 R6, R7; Brian's ruling A1 "Honour it."): skill-modular.js
+  // changes again (layer0Mandatory reads mandatory: true; the protected-set report), so the pin names
+  // 13.56.0's hash. skill-occupancy.js is untouched and keeps 13.49.0's.
+  // CHANGED (13.57.0, WORK-ORDER-2026-12-13-01 R5, R7, R8; Brian: "Honour it. The budget is not as critical as
+  // originally written"): skill-modular.js changes again (budgetLines charges the measured line count;
+  // hydrateLineCounts measures every module; the protected-set report states its population), so the pin
+  // names 13.57.0's hash. skill-occupancy.js is untouched and keeps 13.49.0's.
+  test( 'skill-modular.js carries the 13.57.0 hash and skill-occupancy.js the 13.49.0 hash', async () => {
     const { createHash } = await import( 'node:crypto' );
     const sha = ( rel ) => createHash( 'sha256' ).update( readFileSync( new URL( `../tools/${ rel }`, import.meta.url ) ) ).digest( 'hex' );
-    assert.equal( sha( 'skill-modular.js' ), '887c2e8186c52c3d4914a530ad5f1ecd1c8645bd18db6a52ff3aef6e49fffdc0' );
+    assert.equal( sha( 'skill-modular.js' ), 'bd828718590c2dcad5792ddc1f67edcdc8ee45c939d07296c66910fc5714d482' );
     assert.equal( sha( 'skill-occupancy.js' ), 'e099d1d730616f6d189bcf7ef99aef63812a670d04fc77b102d7da4effb39ad3' );
   } );
 } );

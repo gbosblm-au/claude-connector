@@ -1,0 +1,123 @@
+{
+  "version": "13.56.0",
+  "previous": "13.55.0",
+  "work_orders": [
+    "WORK-ORDER-2026-12-12-06 (not dispatched when written): Brian's ruling A1 'Honour it.' (R6 to R8), the gate's budget labelling (R3, R4, R11), and the reads the order needs from the live volume (R1, R2, R10, R12, R15) as a script, since the volume is not reachable from the build"
+  ],
+  "rulings_quoted": {
+    "A1": "Honour it. The budget is not as critical as originally written (Brian Le Mon, 2026-12-13)",
+    "A2": "the 500 line specialist budget should be ignored. This is an artefact that is not relevant. (Brian Le Mon, 2026-12-13)"
+  },
+  "companion_release": "None. Gateway 2.429.0 and MANIFEST_APPEND.json 1.5 are unchanged; 1.5 already reads version 1.1.0 and line_count_estimate 56 for rapport-integration-dispatch (R14, C15). No migration (E4).",
+  "changed_files": {
+    "new": [
+      "src/tests/mandatory-key.test.js",
+      "src/tests/wo-2026-12-12-06-live-check.test.js",
+      "scripts/wo-2026-12-12-06-live-check.mjs",
+      "scripts/verify-wo-2026-12-12-06-mutations.mjs",
+      "CHANGELOG-v13.56.0.md",
+      "DELIVERY-v13.56.0.json"
+    ],
+    "modified": [
+      "src/tools/skill-modular.js (layer0Mandatory reads mandatory: true and is exported; protectedSetReport and the protected_set field on every compile and skill_compile answer)",
+      "src/tools/always-load-census.js (registered and declared sets follow the compile's rule: always_load or mandatory: true; frontmatter compared on always_load alone)",
+      "src/tools/module-consistency.js (C-E measures the guaranteed set; guaranteed_set_rule, guaranteed_by, per-module basis, over_ceiling_estimated_tokens)",
+      "src/tools/module-files.js (resolveModulePath reports mandatory beside always_load)",
+      "scripts/mandatory-load-gate.mjs (budget by value with describes_production and a label; --volume mode; protection judged before or after; protection_removed; guarantee_unmet; exit codes unchanged)",
+      "scripts/verify-wo-2026-12-12-05-mutations.mjs (one probe pattern moved to the rewritten gate test; CHANGED)",
+      "scripts/verify-wo-2026-12-02-03-mutations.mjs (a find string and the hash-pin pattern; CHANGED)",
+      "src/tests/mandatory-load-gate.test.js (rewritten; CHANGED)",
+      "src/tests/always-load-census.test.js (the skill-modular.js hash pin names 13.56.0; CHANGED)",
+      "package.json (13.56.0; wo-2026-12-12-06:mutations, wo-2026-12-12-06:live-check)",
+      "package-lock.json (13.56.0)"
+    ]
+  },
+  "existing_tests_modified": [
+    {
+      "file": "src/tests/mandatory-load-gate.test.js",
+      "why": "R4 and R11: the 13.55.0 eviction test compiled on { budget: {} } and depended on mandatory: true being ignored. Both premises are removed by this release; the fixture now writes its budget and the eviction is produced by removing protection."
+    },
+    {
+      "file": "src/tests/always-load-census.test.js",
+      "test": "skill-modular.js carries the 13.51.0 hash ...",
+      "now": "... the 13.56.0 hash ...",
+      "why": "skill-modular.js changes by Brian's ruling A1; skill-occupancy.js is untouched and keeps its pin."
+    }
+  ],
+  "full_suite": {
+    "runner": "tools/cc_suite.mjs: one child per file over src/tests/*.test.js and src/tools-memory/*.test.js, per-file counts and every failing name at any depth; no database variables",
+    "before": {
+      "artifact": "13.55.0 as delivered (its delivered run, cc-after-1355.json; the delivered full archive restored as rel/cc-1355 for the verifier comparisons)",
+      "files": 81,
+      "tests": 1446,
+      "pass": 1385,
+      "fail": 44,
+      "skipped": 17
+    },
+    "after": {
+      "artifact": "this tree (13.56.0)",
+      "files": 83,
+      "tests": 1457,
+      "pass": 1396,
+      "fail": 44,
+      "skipped": 17
+    },
+    "delta": "+11 executed, all accounted for: src/tests/mandatory-key.test.js 4 and src/tests/wo-2026-12-12-06-live-check.test.js 4 (new files), src/tests/mandatory-load-gate.test.js 3 to 6 (rewritten), all passing. Every other file's counts and failing names are identical; no retries. The 44 failures are baseline-red, carried."
+  },
+  "mutation_runner": {
+    "this_round": "node scripts/verify-wo-2026-12-12-06-mutations.mjs: 16 of 16 red, controls green.",
+    "earlier_on_this_tree": "verify-wo-2026-12-12-05 11/11, verify-wo-2026-12-12-04 7/7, verify-wo-2026-12-02-03 12/12 (after the two CHANGED probes), verify-wo-2026-12-02-04 9/9, verify-tenax-2026-10-24-02 5/5. verify-module-files (1 find not unique), verify-tenax-2026-10-15 (27/47) and verify-wo-2026-11-21-02, -11-24-03, -12-01-04 (no summary line) give the identical result on 13.55.0 (cc-earlier-verifiers-1356-vs-1355.txt): baseline, carried."
+  },
+  "acceptance": {
+    "C1_C2_C3_C5_C10_C12_C16_live": "NOT MET HERE: they need the live volume (E1), which no tool in this build reaches. scripts/wo-2026-12-12-06-live-check.mjs produces every one of them in one run on the connector's own volume; its output is the evidence.",
+    "C2_code_half": "Done from source (src/, tests excluded): max_compiled_lines read at src/tools/skill-modular.js resolveLineBudget; core_reserve_lines there and in skill-occupancy.js; frame_lane_lines in resolveLineBudget; max_compiled_tokens in src/tools/skill-occupancy.js compileTokenCap; specialist_budget_lines read by no code; demotion_order read by no code (one comment). This confirms B5's claim about the two keys; the values half needs the file.",
+    "C4": "Met: source pin (R3 test) plus the labelled stub run gate-stub-default-1.3-to-1.5-on-13.56.json.",
+    "C6": "Met: the fixture budget 700/250 evicts under 450 specialist lines; removed, the 500-line default evicts nothing.",
+    "C8": "Met: layer0Mandatory pure test.",
+    "C9": "Met: test, and every query in the labelled stub run reports over_line_ceiling true (1,027 lines by estimate against 500) with all protected modules loaded.",
+    "C11": "Declared below, for Brian's ruling (R9, E2).",
+    "C13": "Met on fixtures: mandatory: false red, restored green; the forced-budget eviction is the fixture budget. The same control on the volume's own budget is in the live check (R11).",
+    "C14": "Met: 40,000 reported by C-E and by every protected_set; not raised (R13).",
+    "C15": "Met in MANIFEST_APPEND.json 1.5 (delivered with 2.429.0); the volume still holds 1.3 until E3 of the previous order.",
+    "C7_D1": "Not decidable here: see d1_status."
+  },
+  "d1_status": {
+    "what_is_settled": "In this build the 500 is resolveLineBudget's default (max_compiled_lines || 750 minus core_reserve_lines || 250), applied because the stub MANIFEST.json had an empty budget, exactly as B1 says. src/tools/skill-modular.js lines 564-565 are the defaults, read at source (G5's limit closed).",
+    "what_is_not": "The live values. If the live file carries max_compiled_lines 9200 and core_reserve_lines 250 (B5's unverified claim), the live pool is 8950 and D1 was a harness artefact. If those keys are absent, production uses the same 500 and D1 was real.",
+    "sensitivity_labelled_synthetic": "On synthetic volumes (the supplied 1.3 and the 1.5 manifests, stub module files, MANIFEST.json registering nothing; not production): with B5's values the gate passes and even the negative control evicts nothing; with an empty budget the negative control evicts meta-tenax-tool-priority (live-check-synthetic-*.json).",
+    "what_would_show_the_premise_wrong (Part H)": "The live check reporting a pool at or below about 1,000 lines, or the R11 control on the volume going red: then D1 was real in production and R6 is load-bearing, not corrective."
+  },
+  "finding_for_brian": "Honouring mandatory makes the protected set (by line_count_estimate) about 1,027 specialist lines on the stub manifests, before MANIFEST.json's own always-load modules. On any live pool below that, every compile is over the line ceiling, R7 applies (all protected modules load, reported), and the budget then demotes nearly every unprotected specialist: on the 500-line stub run, syntax-ai-agent no longer loads for the coding question, and the only unprotected module that loads on any of the five queries is rapport-disagreement-warmth, on the disagreement query. With B5's 8,950, unprotected specialists load as before. So A1's cost to specialist selection depends entirely on R2's live number.",
+  "r9_declared_deviations_not_exempted": [
+    {
+      "id": "meta-gemini-counterpull",
+      "entry_text": "Gemini-specific voice counterpull with Home Anchor prose (Granny's silence, Miss Flitworth's refusal, Sal's clear gaze). Prevents Gemini environment from pulling toward thin associative texture, linear resolution of competing registers, and absence of internal friction. Loaded as mandatory and triggered by [TENAX-PROVIDER: gemini] detection via meta-llm-environment.",
+      "disposition": "Honoured (guaranteed on every session, every provider), as the key says. Declared for Brian's ruling (E2): the summary describes a provider-triggered load, so honouring the key puts a Gemini-specific counterpull into sessions served by any model. Not exempted."
+    },
+    {
+      "id": "selfgov-self-calibration",
+      "entry_text": "PF28 Queue 6: Self-Calibration Module Integration. Pre-generation depth target from stakes and fatigue, post-generation audit (compliance, register drift, uncertainty authenticity), adaptive activation (always-on vs stakes-triggered). Integrates Queues 1-5.",
+      "disposition": "Honoured. Declared as the weaker candidate: 'adaptive activation (always-on vs stakes-triggered)' describes a conditional load in an entry marked mandatory. Not exempted."
+    }
+  ],
+  "r13_token_figure": "40,000 is reported by C-E (token_ceiling, headroom, over_ceiling_estimated_tokens) and by every compile's protected_set (token_cap, over_token_cap, overage_tokens). It was not raised or deleted. The order's 2026-12-12 measurement, 428,704 bytes and about 107,176 estimated tokens (overage 67,176), is the before figure; the after figure is the live check's r12 (or C-E after deploy). Whether 40,000 still constrains anything is E3's to say.",
+  "consumers": [
+    "layer0Mandatory: compileSkill only (skill_compile and the delta recompile). Every caller of the compile now receives the protected set on every query.",
+    "protected_set: added to skill_compile's answer; additive. recordSelection, occupancy and buildOccupancy are unchanged.",
+    "C-E fields: existing names kept; consumers reading always_load_modules now receive the guaranteed-set count, which is the order's R12 meaning.",
+    "runAlwaysLoadCheck and criterion8-check: the census's registered set follows the compile; criterion8's always_load argument is unchanged."
+  ],
+  "not_touched (R16)": [
+    "base_revision consumers",
+    "the revision 19 profile test section",
+    "personality_tenant_legacy",
+    "the WordPress export path",
+    "relationship_position",
+    "counted_since",
+    "verify-claim-conditions"
+  ],
+  "queued_not_done": [
+    "The module-move guard (module-files.js compileIntegrity) still protects always_load ids only; a move that breaks a mandatory-only module's path is not refused. Equivalence for that guard is its own change.",
+    "R1, R2, R10, R11 (on the volume budget), R12, R15 and C7: run scripts/wo-2026-12-12-06-live-check.mjs on the volume (E1) and record its output."
+  ]
+}

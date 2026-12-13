@@ -485,6 +485,8 @@ export function resolveModulePath(moduleId, ctx = {}) {
     registered: Boolean(winner),
     loadable,
     always_load: Boolean(winner && winner.always_load === true),
+    // v13.56.0 (WORK-ORDER-2026-12-12-06 R6): the compile admits this too.
+    mandatory: Boolean(winner && winner.mandatory === true),
     pathless_registrations: pathless,
     // The path the merge fills in for a path-less winning entry: what the
     // compile loads, labelled as the inference it is (path_source says so too).
@@ -886,7 +888,16 @@ export function registrationPlan({ snapshot, id, targetRel, category = 'general'
 
 /**
  * What the compile can load: every registered id, and whether it resolves to
- * an existing file; the always_load ids among them.
+ * an existing file; the guaranteed ids among them.
+ *
+ * v13.57.0 (WORK-ORDER-2026-12-13-01 R11): "guaranteed" is the rule the
+ * compile applies (layer0Mandatory since v13.56.0): always_load OR
+ * mandatory: true on the winning registration. Until this release only
+ * always_load was protected here, so a move or quarantine that broke a
+ * mandatory-only module's resolution was not refused and the module dropped
+ * out of every compile with nothing reporting it. The field keeps its name,
+ * `always_load`, because the refusal code (always_load_floor) and every
+ * consumer read it under that name; each entry now carries `basis`.
  */
 export function compileIntegrity(snapshot) {
   const { paths, merged } = snapshot;
@@ -899,7 +910,12 @@ export function compileIntegrity(snapshot) {
     const r = resolveModulePath(id, { manifest: merged.manifest, paths });
     const ok = Boolean(r.resolved_path_absolute && exists(r.resolved_path_absolute));
     if (ok) loadable.push(id); else broken.push(id);
-    if (r.entry && r.entry.always_load === true) alwaysLoad.push({ id, resolves: ok, path: r.entry.path || null });
+    const viaAlways = Boolean(r.entry && r.entry.always_load === true);
+    const viaMandatory = Boolean(r.entry && r.entry.mandatory === true);
+    if (viaAlways || viaMandatory) {
+      const basis = viaAlways && viaMandatory ? 'always_load+mandatory' : (viaAlways ? 'always_load' : 'mandatory');
+      alwaysLoad.push({ id, resolves: ok, path: r.entry.path || null, basis });
+    }
   }
   return { registered_ids: ids.length, broken_ids: broken, loadable_ids: loadable, always_load: alwaysLoad };
 }
@@ -1156,6 +1172,43 @@ function deregistrationPlan(snapshot, moduleId, targetRel) {
 }
 
 /**
+ * Every place that still names module `id` other than its own registration:
+ * any field of another merged manifest entry (co_load, depends_on, and the
+ * rest, searched as JSON so no field list can go stale), DISPATCH_RULES.json,
+ * and CORE.md. Exact-token match on the id, so "meta-gemini-counterpull" does
+ * not match "meta-gemini-counterpull-v2". Pure: reads only.
+ *
+ * @param {string} id
+ * @param {object} snapshot buildModuleSnapshot()
+ * @returns {object[]} { where, id? }
+ */
+export function referencesToId(id, snapshot) {
+  const out = [];
+  const token = new RegExp(`(^|[^A-Za-z0-9_-])${id.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}($|[^A-Za-z0-9_-])`);
+  const names = (value) => {
+    if (typeof value === 'string') return token.test(value);
+    if (Array.isArray(value)) return value.some(names);
+    if (value && typeof value === 'object') return Object.values(value).some(names);
+    return false;
+  };
+  (snapshot.merged.manifest.modules || []).forEach((m, index) => {
+    if (!m || typeof m !== 'object' || String(m.id) === id) return;
+    const rest = Object.fromEntries(Object.entries(m).filter(([k]) => k !== 'id' && k !== '_source_fragment'));
+    if (!names(rest)) return;
+    const where = m._source_fragment ? `references/manifest/${m._source_fragment}`
+      : (index < (snapshot.manifestCount || 0) ? 'MANIFEST.json' : 'MANIFEST_APPEND.json');
+    out.push({ where, id: String(m.id) });
+  });
+  for (const [where, file] of [['DISPATCH_RULES.json', snapshot.paths.dispatchRulesFile], ['CORE.md', snapshot.paths.coreFile]]) {
+    if (!file || !existsSync(file)) continue;
+    let text = '';
+    try { text = readFileSync(file, 'utf8'); } catch { continue; }
+    if (token.test(text)) out.push({ where });
+  }
+  return out;
+}
+
+/**
  * Everything a module_delete call needs to decide, and the refusals that
  * apply, for the file `targetRel` (avaDir-relative). Pure: reads only.
  */
@@ -1177,6 +1230,8 @@ export function planQuarantine(targetRel, args = {}, snapshot = buildModuleSnaps
     refusals.push({ code: REFUSAL.HASH_MISMATCH, message: 'The file on disk is not the file you read: its hash differs from expected_sha256. Read it again.', expected_sha256: expected, actual_sha256: target.sha256 });
   }
 
+  const reason = typeof args.reason === 'string' ? args.reason.trim() : '';
+
   // Siblings: every other file declaring the same id.
   const siblings = scan.files.filter((f) => f.kind === target.kind && f.id === id && f.path !== targetRel).map((f) => ({
     path: f.path, sha256: f.sha256, size_bytes: f.size_bytes, lines: f.lines,
@@ -1186,14 +1241,38 @@ export function planQuarantine(targetRel, args = {}, snapshot = buildModuleSnaps
   }));
 
   // D4.4: the last file for the id.
+  //
+  // v13.57.0 (WORK-ORDER-2026-12-13-01 R1 step (c)): the refusal protects a
+  // module the compile can load. Once an id has been de-registered from every
+  // manifest (steps (a) and (b) of a removal), the compile loads nothing for
+  // it and the file is an orphan; quarantining it removes nothing more. That
+  // case is admitted only when (1) no registration of the id remains in
+  // MANIFEST.json, MANIFEST_APPEND.json or any fragment, (2) nothing still
+  // names the id (another entry's co_load, depends_on or any other field, a
+  // DISPATCH_RULES.json rule, or CORE.md), because a surviving reference is
+  // half a removal, and (3) a reason is given, which the event log records.
+  // A registered last file is refused exactly as before.
+  let unregisteredLastFile = null;
   if (siblings.length === 0) {
-    refusals.push({ code: REFUSAL.LAST_FILE, message: `${targetRel} is the only file for module ${id}. Quarantining it would remove the module.`, id });
+    const stillRegistered = snapshot.registrations.filter((r) => r.id === id).map((r) => r.source);
+    if (stillRegistered.length) {
+      refusals.push({ code: REFUSAL.LAST_FILE, message: `${targetRel} is the only file for module ${id}. Quarantining it would remove the module.`, id, registered_in: stillRegistered });
+    } else {
+      const referencedBy = referencesToId(id, snapshot);
+      unregisteredLastFile = { id, registered_in: [], referenced_by: referencedBy };
+      if (referencedBy.length) {
+        refusals.push({ code: REFUSAL.LAST_FILE, id, registered_in: [], referenced_by: referencedBy,
+          message: `${targetRel} is the only file for module ${id}. No manifest registers ${id}, but ${referencedBy.length} place(s) still name it; remove those first, then quarantine the file.` });
+      } else if (!reason) {
+        refusals.push({ code: REFUSAL.LAST_FILE, id, registered_in: [], referenced_by: [], reason_required: true,
+          message: `${targetRel} is the only file for module ${id}, which no manifest registers and nothing names. Quarantining it removes an orphan; pass a reason, which the event log records.` });
+      }
+    }
   }
 
   // D4.5: divergent siblings need an explicit, hash-named decision.
   const divergent = siblings.filter((s) => !s.identical);
   const ack = typeof args.acknowledge_divergence === 'string' ? args.acknowledge_divergence.trim().toLowerCase() : '';
-  const reason = typeof args.reason === 'string' ? args.reason.trim() : '';
   if (divergent.length) {
     const retained = siblings.find((s) => s.sha256 === ack);
     if (!ack || !retained || !reason) {
@@ -1244,7 +1323,7 @@ export function planQuarantine(targetRel, args = {}, snapshot = buildModuleSnaps
   if (broken.always_load.length) {
     refusals.push({
       code: REFUSAL.ALWAYS_LOAD,
-      message: `${broken.always_load.join(', ')} ${broken.always_load.length === 1 ? 'is' : 'are'} always_load: every compile loads ${broken.always_load.length === 1 ? 'it' : 'them'}. After this move it would not resolve, which drops a mandatory module below the compile's floor.`,
+      message: `${broken.always_load.join(', ')} ${broken.always_load.length === 1 ? 'is' : 'are'} guaranteed (always_load or mandatory: true): every compile loads ${broken.always_load.length === 1 ? 'it' : 'them'}. After this move it would not resolve, which drops a guaranteed module below the compile's floor.`,
       always_load_ids: broken.always_load,
     });
   }
@@ -1272,6 +1351,7 @@ export function planQuarantine(targetRel, args = {}, snapshot = buildModuleSnaps
     retained_path: (divergent.length && siblings.find((s) => s.sha256 === ack) || {}).path || afterResolution.resolved_path || null,
     acknowledged_divergence: divergent.length && ack ? ack : null,
     reason: reason || null,
+    unregistered_last_file: unregisteredLastFile,
     plan,
     refusals,
     _target: target,
@@ -1366,6 +1446,9 @@ export function quarantineModuleFile(args, context = null, paths = getModularPat
       ...snapshotOf(bytes),
       retained_path: plan.retained_path,
       reason: plan.reason,
+      // v13.57.0 (WO-2026-12-13-01 R1(c)): set when the last file of an id no
+      // manifest registers was quarantined, so the log says why D4.4 let it go.
+      ...(plan.unregistered_last_file ? { unregistered_last_file: true } : {}),
       at: new Date().toISOString(),
       quarantine_path: quarantinePath,
       acknowledged_divergence: plan.acknowledged_divergence,

@@ -382,7 +382,16 @@ function checkF(snapshot, resolutions) {
   };
 }
 
-/** C-E: aggregate always-load size and headroom. */
+/**
+ * C-E: aggregate always-load size and headroom.
+ *
+ * v13.56.0 (WORK-ORDER-2026-12-12-06 R6, R12): the set measured is the one the
+ * compile guarantees on every session, which from this release is every
+ * registration carrying always_load or mandatory: true (layer0Mandatory).
+ * The field names are kept; guaranteed_by says how many modules each key
+ * admits, and every module names its basis, so a before and after are
+ * comparable by key. Bytes are the files' (Prohibition 3).
+ */
 export function checkE(snapshot, resolutions) {
   const ceilingInfo = alwaysLoadCeiling();
   const ceiling = ceilingInfo.value;
@@ -391,15 +400,35 @@ export function checkE(snapshot, resolutions) {
   const core = join(snapshot.paths.avaDir, 'CORE.md');
   const coreBytes = existsSync(core) ? statSync(core).size : 0;
   for (const r of resolutions) {
-    if (!r.always_load) continue;
-    if (!r.resolved_path_absolute) { unmeasured.push({ id: r.id, reason: 'always_load but resolves to no file' }); continue; }
+    if (!r.always_load && !r.mandatory) continue;
+    const basis = r.always_load && r.mandatory ? 'always_load+mandatory' : (r.always_load ? 'always_load' : 'mandatory');
+    if (!r.resolved_path_absolute) { unmeasured.push({ id: r.id, basis, reason: `${basis} but resolves to no file` }); continue; }
     const f = snapshot.scan.files.find((x) => x.path === r.resolved_path);
     const bytes = f ? f.size_bytes : statSync(r.resolved_path_absolute).size;
-    items.push({ id: r.id, path: r.resolved_path, bytes, estimated_tokens: tokensOf(bytes) });
+    items.push({ id: r.id, path: r.resolved_path, basis, bytes, estimated_tokens: tokensOf(bytes) });
   }
+  const guaranteedBy = {
+    always_load_only: items.filter((x) => x.basis === 'always_load').length,
+    mandatory_only: items.filter((x) => x.basis === 'mandatory').length,
+    both: items.filter((x) => x.basis === 'always_load+mandatory').length,
+    mandatory_only_bytes: items.filter((x) => x.basis === 'mandatory').reduce((s, x) => s + x.bytes, 0),
+  };
   const moduleBytes = items.reduce((s, x) => s + x.bytes, 0);
   const totalBytes = moduleBytes + coreBytes;
   const totalTokens = tokensOf(totalBytes);
+  const moduleLines = items.reduce((s, x) => {
+    const f = snapshot.scan.files.find((y) => y.path === x.path);
+    return s + (f && Number.isFinite(f.lines) ? f.lines : 0);
+  }, 0);
+  // v13.57.0 (WORK-ORDER-2026-12-13-01 R7): the figure and its population in
+  // one sentence, so it cannot be quoted without what it counts. Lines are
+  // measured from the files (skill_audit's scan), never line_count_estimate.
+  const summary = `The guaranteed set is ${items.length} module(s) that resolve to a file `
+    + `(${guaranteedBy.always_load_only} always_load only, ${guaranteedBy.mandatory_only} mandatory: true only, ${guaranteedBy.both} carrying both; `
+    + `registrations merged from MANIFEST.json, MANIFEST_APPEND.json and every fragment; ${unmeasured.length} more registered but unresolved), `
+    + `measured from the files at ${moduleLines} lines and ${moduleBytes} bytes, about ${tokensOf(moduleBytes)} estimated tokens; `
+    + `with CORE.md (${coreBytes} bytes) the always-injected total is ${totalBytes} bytes, about ${totalTokens} estimated tokens, `
+    + `against a ${ceiling}-token policy ceiling.`;
   const also = [];
   const personality = join(snapshot.paths.avaDir, 'PERSONALITY.md');
   if (existsSync(personality)) also.push({ name: 'PERSONALITY.md', bytes: statSync(personality).size, why: 'injected after CORE on every compile when present' });
@@ -413,11 +442,16 @@ export function checkE(snapshot, resolutions) {
     confidence: 'high for bytes; tokens are an estimate',
     always_load_modules: items.length,
     always_load_module_bytes: moduleBytes,
+    always_load_module_lines: moduleLines,
+    summary,
+    guaranteed_set_rule: 'always_load or mandatory: true on the merged registration (layer0Mandatory, v13.56.0)',
+    guaranteed_by: guaranteedBy,
     core_bytes: coreBytes,
     aggregate_bytes: totalBytes,
     aggregate_estimated_tokens: totalTokens,
     token_ceiling: ceiling,
     headroom_estimated_tokens: ceiling - totalTokens,
+    over_ceiling_estimated_tokens: Math.max(0, totalTokens - ceiling),
     token_method: TOKEN_METHOD,
     estimator: TOKEN_ESTIMATOR,
     ceiling_kind: 'policy',
@@ -434,11 +468,16 @@ function alwaysLoadAggregate(e) {
   return {
     always_load_modules: e.always_load_modules,
     always_load_module_bytes: e.always_load_module_bytes,
+    always_load_module_lines: e.always_load_module_lines,
+    summary: e.summary,
+    guaranteed_set_rule: e.guaranteed_set_rule,
+    guaranteed_by: e.guaranteed_by,
     core_bytes: e.core_bytes,
     aggregate_bytes: e.aggregate_bytes,
     aggregate_estimated_tokens: e.aggregate_estimated_tokens,
     token_ceiling: e.token_ceiling,
     headroom_estimated_tokens: e.headroom_estimated_tokens,
+    over_ceiling_estimated_tokens: e.over_ceiling_estimated_tokens,
     estimator: e.estimator,
     ceiling_kind: e.ceiling_kind,
     ceiling_basis: e.ceiling_basis,

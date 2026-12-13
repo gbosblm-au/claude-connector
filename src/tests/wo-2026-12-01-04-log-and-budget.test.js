@@ -73,11 +73,17 @@ describe( 'Amendment 1 criterion 6: the line budget subtracts the core reserve a
     assert.equal( SM.resolveLineBudget( { max_compiled_lines: 1250, core_reserve_lines: 250, frame_lane_lines: 350 } ).specialistLines, 650 );
   } );
 
-  test( 'the reserve decides: 652 / 250 leaves 402 lines and demotes cooking; 652 / 245 leaves 407 and loads it', async () => {
-    // The fixture's selection estimates 3 (always-meta) + 4 (garden) + 400 (cooking) = 407 lines.
+  test( 'the reserve decides: 652 / 250 leaves 402 lines and demotes cooking; 652 / 244 leaves 408 and loads it', async () => {
+    // CHANGED (13.57.0, WORK-ORDER-2026-12-13-01 R5): the budget charges measured lines. The fixture's
+    // selection measures 3 (always-meta) + 4 (garden) + 401 (cooking: 400 lines and a final newline, which
+    // countLines counts) = 408 lines; by estimate it was 3 + 4 + 400 = 407. The boundary moves by that one
+    // line, so the loose reserve is 244 (408 lines) rather than 245 (407). The property is unchanged: one
+    // line of reserve decides.
     const tight = await compile( { max_compiled_lines: 652, core_reserve_lines: 250 } );
     assert.deepEqual( tight.body.occupancy.truncation.demoted, [ 'cooking' ] );
-    const loose = await compile( { max_compiled_lines: 652, core_reserve_lines: 245 } );
+    const edge = await compile( { max_compiled_lines: 652, core_reserve_lines: 245 } );
+    assert.deepEqual( edge.body.occupancy.truncation.demoted, [ 'cooking' ], '407 lines do not hold a 408-line selection' );
+    const loose = await compile( { max_compiled_lines: 652, core_reserve_lines: 244 } );
     assert.deepEqual( loose.body.occupancy.truncation.demoted, [] );
     assert.ok( loose.body.modules_loaded.includes( 'cooking' ) );
   } );
