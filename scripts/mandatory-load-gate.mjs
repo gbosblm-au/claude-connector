@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * scripts/mandatory-load-gate.mjs   (claude-connector v13.56.0; first shipped in 13.55.0, WORK-ORDER-2026-12-12-05 R4)
+ * scripts/mandatory-load-gate.mjs   (claude-connector v13.58.0; first shipped in 13.55.0, WORK-ORDER-2026-12-12-05 R4)
  *
  * The standing gate for any change to always_load, mandatory or co_load. It
  * compiles the same queries over two volumes that differ only in
@@ -35,6 +35,29 @@
  *
  * queries.json: [ "query text", ... ]; the default set is DEFAULT_QUERIES.
  * Exit 0 when no protected module is evicted, 1 when any is, 2 on bad input.
+ *
+ * WHAT A STUB RUN CANNOT SEE (v13.58.0, WORK-ORDER-2026-12-13-02 R5). From
+ * v13.57.0 the budget charges each module's measured line count, so stub mode
+ * writes every stub module with as many lines as its entry states
+ * (stubBody). That keeps the budget exercised, and it also means that in a
+ * stub fixture the measured lines EQUAL line_count_estimate by construction.
+ * A stub run therefore cannot detect divergence between a module's
+ * line_count_estimate and its real file: there is none to find in the
+ * fixture. That divergence is observable only in --volume mode, against the
+ * real files. A passing stub run is not evidence about estimate-versus-measure
+ * divergence and must not be reported as such; every stub report carries
+ * estimate_divergence_observable: false to say so.
+ *
+ * WHOSE FIGURE (v13.58.0, WORK-ORDER-2026-12-13-02 R6). A stub volume holds
+ * only the MANIFEST_APPEND.json under test (and the --manifest modules, if
+ * given), so the protected set each stub compile reports is that subset, not
+ * the live guaranteed set; MANIFEST.json's own always-load modules are absent.
+ * Every report carries figures_scope naming which it is. The live guaranteed
+ * set is measured only by --volume, or by skill_consistency_audit C-E and
+ * scripts/wo-2026-12-12-06-live-check.mjs on the volume. The "about 1,027
+ * lines" of the 13.56.0 report was this stub subset; the whole set measured
+ * from the files was 3,853 lines across 26 modules (WORK-ORDER-2026-12-13-02
+ * R6, quoting the order).
  */
 
 import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, rmSync, existsSync, cpSync, statSync } from 'node:fs';
@@ -242,6 +265,12 @@ export async function runMandatoryLoadGate( { compile, resolveLineBudget, before
     gate: 'mandatory-load (WORK-ORDER-2026-12-12-05 R4; budget labelled per WORK-ORDER-2026-12-12-06 R3)',
     budget,
     verdict_describes_production: budget.describes_production,
+    // v13.58.0 (WORK-ORDER-2026-12-13-02 R5, R6): what this run can and cannot speak to.
+    estimate_divergence_observable: Boolean( volume ),
+    figures_scope: volume
+      ? `the volume at ${ volume }: MANIFEST.json, every fragment and the module files as they are, with MANIFEST_APPEND.json replaced by --before and --after`
+      : `a stub volume: only the MANIFEST_APPEND.json under test${ manifest ? ' and the supplied MANIFEST.json' : '' }, with stub module files written to the lengths their entries state. `
+        + 'Its protected-set figures are that subset, not the live guaranteed set, and a pass says nothing about line_count_estimate against the real files (only --volume can).',
     queries,
     protected_modules: protectedList,
     mandatory_modules: [ ...new Set( [ ...mandatoryIdsOf( baseManifest, before ), ...mandatoryIdsOf( baseManifest, after ) ] ) ],

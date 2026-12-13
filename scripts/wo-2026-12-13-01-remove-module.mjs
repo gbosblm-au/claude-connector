@@ -269,7 +269,7 @@ export function serialiseLike( obj, raw ) {
 }
 
 /** Write durably: temp file in the same directory, fsync, rename. */
-function writeAtomic( path, text ) {
+export function writeAtomic( path, text ) {
   const tmp = join( dirname( path ), `.${ basename( path ) }.tmp-${ randomUUID() }` );
   const fd = openSync( tmp, 'w' );
   try { writeSync( fd, text ); fsyncSync( fd ); } finally { closeSync( fd ); }

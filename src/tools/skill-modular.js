@@ -727,6 +727,13 @@ function applyLearnedLinkages(dispatchRules, query, candidates) {
  */
 export function hydrateLineCounts(manifest, paths) {
   const unmeasured = [];
+  // v13.58.0 (WORK-ORDER-2026-12-13-02 R4): the same misses, structured, so
+  // the compile can name in its answer which charges fell back and why.
+  const unmeasuredDetail = [];
+  const miss = (m, why) => {
+    unmeasured.push(`${m.id || m.path} (${why})`);
+    unmeasuredDetail.push({ id: m.id ? String(m.id) : null, path: m.path, why });
+  };
   let measured = 0;
 
   // v13.57.0 (WORK-ORDER-2026-12-13-01 R5): every entry with a path is
@@ -754,17 +761,17 @@ export function hydrateLineCounts(manifest, paths) {
           // budget would admit an empty file ahead of modules that honestly
           // declared their size. Left unmeasured, it takes the default and is
           // reported -- an empty module file is a manifest problem either way.
-          unmeasured.push(`${m.id || m.path} (file is empty)`);
+          miss(m, 'file is empty');
         }
       } catch (err) {
         // A read failure is the same situation as a missing file: no measurement
         // is available, so the default applies and the operator is told. It must
         // not abort the compile -- one unreadable module would cost the session
         // its entire skill.
-        unmeasured.push(`${m.id || m.path} (unreadable: ${err.message})`);
+        miss(m, `unreadable: ${err.message}`);
       }
     } else {
-      unmeasured.push(`${m.id || m.path} (file missing)`);
+      miss(m, 'file missing');
     }
   }
 
@@ -773,7 +780,51 @@ export function hydrateLineCounts(manifest, paths) {
       + `charges the manifest's stated figure or the default for them: ${unmeasured.join(', ')}`);
   }
 
-  return { measured, unmeasured };
+  return { measured, unmeasured, unmeasuredDetail };
+}
+
+/**
+ * Which figure budgetLines charges for a module, by name. Pure.
+ *
+ * v13.58.0 (WORK-ORDER-2026-12-13-02 R4): a module whose file could not be
+ * measured is charged its stated line_count, else its line_count_estimate,
+ * else 20. line_count_estimate is the field skill_consistency_audit C-I
+ * finds wrong in 216 of 229 modules that state it, so a charge that falls to
+ * it is named in the compile's answer (budget_fallbacks), not only in a log
+ * line.
+ *
+ * @param {object|undefined} module
+ * @returns {'measured'|'line_count'|'line_count_estimate'|'default'}
+ */
+export function budgetBasis(module) {
+  if (module?.line_count_measured) return 'measured';
+  if (module?.line_count) return 'line_count';
+  if (module?.line_count_estimate) return 'line_count_estimate';
+  return 'default';
+}
+
+/**
+ * The charges in this compile's budget that did not come from a measured
+ * file: one entry per candidate, naming the figure charged, the field it came
+ * from, and why the file was not measured. Pure.
+ *
+ * @param {string[]} candidateIds  Every candidate the budget charged.
+ * @param {object} moduleMap       id -> merged manifest entry.
+ * @param {Array<{id:string, why:string}>} unmeasuredDetail  hydrateLineCounts().unmeasuredDetail.
+ * @returns {Array<{id:string, basis:string, charged_lines:number, why:string}>}
+ */
+export function budgetFallbacks(candidateIds, moduleMap, unmeasuredDetail = []) {
+  const whyOf = new Map();
+  for (const u of unmeasuredDetail) if (u && u.id && !whyOf.has(u.id)) whyOf.set(u.id, u.why);
+  const out = [];
+  for (const id of candidateIds) {
+    const m = moduleMap[id];
+    const basis = budgetBasis(m);
+    if (basis === 'measured') continue;
+    out.push({ id, basis, charged_lines: budgetLines(m),
+      why: whyOf.get(id) || (m && m.path ? 'not measured' : 'no path in the registration') });
+  }
+  return out;
 }
 
 function compileSkill(query, contextHint, paths, personPrior = null, moduleAccessLevel = 'full') {
@@ -787,7 +838,7 @@ function compileSkill(query, contextHint, paths, personPrior = null, moduleAcces
   const merged = loadMergedManifest(paths, readJsonFile);
   const manifest = merged.manifest;
 
-  hydrateLineCounts(manifest, paths);
+  const lineCounts = hydrateLineCounts(manifest, paths);
 
   const dispatchRules = readJsonFile(paths.dispatchRulesFile, { layer0_mandatory: { rules: [] }, learned_linkages: { rules: [] } });
 
@@ -888,6 +939,9 @@ function compileSkill(query, contextHint, paths, personPrior = null, moduleAcces
   // Same declaration and loop, moved; no selection logic changed.
   const moduleMap = {};
   for (const m of (manifest.modules || [])) moduleMap[m.id] = m;
+  // v13.58.0 (WORK-ORDER-2026-12-13-02 R4): every charge that did not come
+  // from a measured file, named for the answer.
+  const fallbacks = budgetFallbacks(allCandidates, moduleMap, lineCounts.unmeasuredDetail);
 
   // -----------------------------------------------------------------------
   // Module Access Level Filter  (injected after budget, before load)
@@ -1071,6 +1125,8 @@ function compileSkill(query, contextHint, paths, personPrior = null, moduleAcces
     token_cap:               compileTokenCap(manifest),
     person_prior_cut:        priorCut,
     protected_set:           protectedSet,
+    // v13.58.0 (WORK-ORDER-2026-12-13-02 R4).
+    budget_fallbacks:        fallbacks,
   };
 }
 
@@ -1118,8 +1174,12 @@ export function protectedSetReport({ mandatorySet, survivingSet, orderedIds, not
     + `MANIFEST_APPEND.json and every fragment; meta-self-check and CORE.md excluded), of which ${loaded.length} loaded, measured from their files at `
     + `${linesMeasured} lines, ${bytes} bytes and about ${tokens} estimated tokens.`;
   const notes = [];
-  if (overLines) notes.push(`the protected set (${ids.length} modules, ${linesBudgeted} lines as the budget charges them, ${linesMeasured} measured in the assembly) exceeds the ${ceilingLines}-line specialist allowance by ${linesBudgeted - ceilingLines}; every protected module loaded`);
-  if (overTokens) notes.push(`the protected set's ${tokens} estimated tokens exceed the ${tokenCap.cap}-token cap by ${tokens - tokenCap.cap}; loaded whole`);
+  // v13.58.0 (WORK-ORDER-2026-12-13-02 R6): each note states the whole figure
+  // with its population (modules, measured lines, bytes, tokens), so neither
+  // can be quoted as a smaller number than the set it describes.
+  const whole = `${ids.length} modules, ${linesMeasured} lines measured in the assembly, ${bytes} bytes, about ${tokens} estimated tokens`;
+  if (overLines) notes.push(`the protected set (${whole}; ${linesBudgeted} lines as the budget charges them) exceeds the ${ceilingLines}-line specialist allowance by ${linesBudgeted - ceilingLines}; every protected module loaded`);
+  if (overTokens) notes.push(`the protected set (${whole}) exceeds the ${tokenCap.cap}-token cap by ${tokens - tokenCap.cap}; loaded whole`);
   return {
     rule: 'always_load: true or mandatory: true on the registration, or admitted by mandatory_for_triggers / DISPATCH_RULES layer0 for this query',
     ids,
@@ -1373,6 +1433,11 @@ export async function handleSkillCompile(args, context = null) {
           occupancy,
           // v13.56.0 (WORK-ORDER-2026-12-12-06 R7): the protected set, measured.
           protected_set:           result.protected_set,
+          // v13.58.0 (WORK-ORDER-2026-12-13-02 R4): charges that did not come
+          // from a measured file, with the field each fell to and why.
+          budget_fallbacks:        result.budget_fallbacks,
+          ...(result.budget_fallbacks.length ? { budget_fallback_note: `${result.budget_fallbacks.length} module(s) were charged without a measured file: `
+            + result.budget_fallbacks.map((f) => `${f.id} ${f.charged_lines} lines from ${f.basis} (${f.why})`).join('; ') } : {}),
         }, null, 2),
       }],
     };

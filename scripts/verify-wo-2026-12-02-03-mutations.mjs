@@ -55,7 +55,8 @@ const MUTATIONS = [
       replace: '    pass: expectedPresent && false !== overCap,' } ] },
   // CHANGED (13.56.0): the pin's test now names the 13.56.0 hash; without this the pattern matched no test.
   // CHANGED (13.57.0, WORK-ORDER-2026-12-13-01 R5): and now the 13.57.0 hash, for the same reason.
-  { claim: '14', name: 'skill_compile is edited', pattern: 'carries the 13.57.0 hash',
+  // CHANGED (13.58.0, WORK-ORDER-2026-12-13-02 R4): and the 13.58.0 hash.
+  { claim: '14', name: 'skill_compile is edited', pattern: 'carries the 13.58.0 hash',
     edits: [ { file: 'src/tools/skill-modular.js', find: 'export function getModularPaths() {', replace: 'export function getModularPaths() { // edited' } ] },
 ];
 

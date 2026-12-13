@@ -193,10 +193,13 @@ describe( 'scope: the compile files are the ones this release says they are', ()
   // originally written"): skill-modular.js changes again (budgetLines charges the measured line count;
   // hydrateLineCounts measures every module; the protected-set report states its population), so the pin
   // names 13.57.0's hash. skill-occupancy.js is untouched and keeps 13.49.0's.
-  test( 'skill-modular.js carries the 13.57.0 hash and skill-occupancy.js the 13.49.0 hash', async () => {
+  // CHANGED (13.58.0, WORK-ORDER-2026-12-13-02 R4, R6): skill-modular.js changes again (budget_fallbacks
+  // names every charge that did not come from a measured file; the protected-set notes state the whole
+  // figure), so the pin names 13.58.0's hash. skill-occupancy.js is untouched and keeps 13.49.0's.
+  test( 'skill-modular.js carries the 13.58.0 hash and skill-occupancy.js the 13.49.0 hash', async () => {
     const { createHash } = await import( 'node:crypto' );
     const sha = ( rel ) => createHash( 'sha256' ).update( readFileSync( new URL( `../tools/${ rel }`, import.meta.url ) ) ).digest( 'hex' );
-    assert.equal( sha( 'skill-modular.js' ), 'bd828718590c2dcad5792ddc1f67edcdc8ee45c939d07296c66910fc5714d482' );
+    assert.equal( sha( 'skill-modular.js' ), 'b855c964bf792e4d6639000a7038b6507cd7920120d89401deb9e35bebd871f9' );
     assert.equal( sha( 'skill-occupancy.js' ), 'e099d1d730616f6d189bcf7ef99aef63812a670d04fc77b102d7da4effb39ad3' );
   } );
 } );

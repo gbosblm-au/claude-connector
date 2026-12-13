@@ -1,0 +1,77 @@
+{
+ "version": "13.58.0",
+ "previous": "13.57.0",
+ "work_orders": [
+  "WORK-ORDER-2026-12-13-02 (amends WORK-ORDER-2026-12-13-01 by addition)"
+ ],
+ "instruction_quoted": "9: selfgov-self-calibration - please make the required edits (Brian Le Mon)",
+ "companion_release": "None. Gateway 2.430.0 is unchanged. MANIFEST_APPEND.json is NOT delivered: R1 is applied on the volume from the live file by scripts/wo-2026-12-13-02-entry-update.mjs (13-01 Prohibition 1).",
+ "changed_files": {
+  "new": [
+   "CHANGELOG-v13.58.0.md",
+   "DELIVERY-v13.58.0.json",
+   "scripts/verify-wo-2026-12-13-02-mutations.mjs",
+   "scripts/wo-2026-12-13-02-entry-update.mjs",
+   "src/tests/wo-2026-12-13-02.test.js"
+  ],
+  "modified": [
+   "package-lock.json",
+   "package.json",
+   "scripts/mandatory-load-gate.mjs",
+   "scripts/verify-wo-2026-12-02-03-mutations.mjs",
+   "scripts/wo-2026-12-13-01-remove-module.mjs",
+   "src/tests/always-load-census.test.js",
+   "src/tools/skill-modular.js"
+  ]
+ },
+ "existing_tests_modified": [
+  {
+   "file": "src/tests/always-load-census.test.js",
+   "change": "the hash pin names 13.58.0",
+   "why": "skill-modular.js changed (R4, R6)"
+  }
+ ],
+ "full_suite": {
+  "runner": "node /home/claude/tools/cc_suite.mjs <tree> <out.json> (node --test per file)",
+  "before": {
+   "artifact": "13.57.0 as delivered (rel/cc-1357), runs/cc-after-1357.json",
+   "files": 85,
+   "tests": 1476,
+   "pass": 1415,
+   "fail": 44,
+   "skipped": 17
+  },
+  "after": {
+   "artifact": "13.58.0, runs/cc-after-1358.json",
+   "files": 86,
+   "tests": 1489,
+   "pass": 1428,
+   "fail": 44,
+   "skipped": 17
+  },
+  "executed_delta": "+13, all in src/tests/wo-2026-12-13-02.test.js (new). No other file changed its counts.",
+  "net_new_failures": 0,
+  "baseline_red_carried": "44, the same names before and after"
+ },
+ "mutation_runner": {
+  "this_order": "scripts/verify-wo-2026-12-13-02-mutations.mjs: 19/19 red, controls green",
+  "earlier_verifiers": "The 19 earlier scripts/verify-*-mutations.mjs run on 13.58.0 and on 13.57.0: every summary line identical, including the pre-existing non-greens (module-files WO-R5 74/75; tenax-2026-10-15; tenax-2026-10-17-03; 11-30-02 and 12-01-01 controls skip without their fixtures)."
+ },
+ "acceptance": {
+  "C1": "Not measured on the volume. On the 1.5 copy with a 57-line v1.1.0 body, entry 15 reads 1.1.0 and 57 after --apply; the count is measured from the file and the script refuses (exit 5) unless it is 57.",
+  "C2": "Met in the plan and on the 1.5 copy: the old clause is replaced by one stating the load/fire split; the rest of the summary is kept.",
+  "C3": "Met: the note quotes Brian's sentence verbatim.",
+  "C4": "Met: diffEntries compares every entry and top-level key; only three fields of one entry, manifest_append_version and notes may change.",
+  "C5": "Not measured on the volume. The script reads the body's sha256 before and after and requires them equal; it never writes the body.",
+  "C6": "Met: R4 test and negative control, mutation-tested.",
+  "C7": "Met: gate header 'WHAT A STUB RUN CANNOT SEE', and estimate_divergence_observable on every report.",
+  "C8": "Met in code: the over-ceiling notes and gate reports carry the population; the 13.56.0 '1,027' is corrected in CHANGELOG-v13.58.0.md as the stub subset."
+ },
+ "findings": [
+  "On the 1.5 copy, MANIFEST_APPEND.json learned_linkages[3] adds selfgov-self-calibration on trigger patterns. The compile does not read MANIFEST_APPEND.json's learned_linkages (manifest-fragments.js 275-290), so it is inert; it is not edited (not authorised) and is reported for its own decision."
+ ],
+ "queued_not_done": [
+  "R1 on the live volume (operator; WO-2026-12-13-02-REPORT.md).",
+  "Whether to remove MANIFEST_APPEND.json learned_linkages[3] (Brian)."
+ ]
+}
