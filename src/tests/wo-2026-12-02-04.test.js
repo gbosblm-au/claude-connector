@@ -1,4 +1,4 @@
-// src/tests/wo-2026-12-02-04.test.js  (claude-connector v13.51.0, WORK-ORDER-2026-12-02-04)
+// src/tests/wo-2026-12-02-04.test.js  (claude-connector v13.51.0, WORK-ORDER-2026-12-02-04; CHANGED 13.60.0)
 // ---------------------------------------------------------------------------
 // skill-modular.js: D1 (the access-filter crash), D2 (demotion_order and the
 // comments describing a sort), F1 (the recompile delta from the unmerged
@@ -84,6 +84,23 @@ const FULL_13_59_0_CHANGED = {
   'garden and cooking': [ [ 'garden', 'cooking', 'meta-trigger', 'soil', 'meta-self-check' ], [], '3ed6752b61cd0cc5' ],
 };
 
+/**
+ * CHANGED (13.60.0, WORK-ORDER-2026-12-14-01 R1): tag web no longer creates a
+ * candidate. On this volume the only tag_web link is garden <-> soil, so the
+ * three queries where one of them arrived by tag web alone lose exactly that
+ * module, and it is reported as dropped association_only: 'garden' and
+ * 'garden and cooking' lose soil, 'soil compost' loses garden. Every other
+ * module, the order and the demotions are unchanged, and the three queries with
+ * no tag web arrival are byte-identical to 13.50.0 still. Measured by running
+ * 13.59.0 and 13.60.0 on this volume side by side.
+ */
+const FULL_13_60_0_CHANGED = {
+  'garden': [ [ 'garden', 'meta-trigger', 'meta-self-check' ], [], '98ac4d832f7cc96a', [ 'soil' ] ],
+  'soil compost': [ [ 'soil', 'compost', 'meta-trigger', 'ghost-module', 'meta-self-check' ], [], '857b617d88270eed', [ 'garden' ] ],
+  'garden and cooking': [ [ 'garden', 'cooking', 'meta-trigger', 'meta-self-check' ], [], '7619ba64e9e0ed7e', [ 'soil' ] ],
+};
+const EXPECTED = { ...FULL_13_50_0, ...FULL_13_59_0_CHANGED, ...FULL_13_60_0_CHANGED };
+
 describe( 'D1: standard and restricted compiles no longer throw', () => {
   test( 'criterion 1: a restricted compile returns a skill, filtered to the restricted prefixes', async () => {
     for ( const q of [ 'garden', 'philosophy of mind', 'debug this code', '.' ] ) {
@@ -100,16 +117,20 @@ describe( 'D1: standard and restricted compiles no longer throw', () => {
     assert.equal( debug.isError, false, debug.body.error );
     assert.deepEqual( debug.body.modules_loaded, [ 'meta-trigger', 'meta-self-check' ], 'modules/code-integrity/ is blocked for standard' );
     const garden = await compile( 'garden', 'standard' );
-    assert.deepEqual( garden.body.modules_loaded, FULL_13_50_0.garden[ 0 ], 'nothing else is blocked' );
+    // CHANGED 13.60.0 (R1): the 13.60.0 expectation (soil is a tag-web arrival only).
+    assert.deepEqual( garden.body.modules_loaded, EXPECTED.garden[ 0 ], 'nothing else is blocked' );
   } );
 
   test( 'criterion 3: a full compile is byte-identical to 13.50.0 for every query: modules, demotions and the compiled text', async () => {
-    for ( const [ q, [ modules, demoted, sha ] ] of Object.entries( { ...FULL_13_50_0, ...FULL_13_59_0_CHANGED } ) ) {
+    // CHANGED 13.60.0 (R1): EXPECTED; each query also names the tag-web
+    // arrivals the admission gate dropped (none where the 4th slot is absent).
+    for ( const [ q, [ modules, demoted, sha, dropped = [] ] ] of Object.entries( EXPECTED ) ) {
       const r = await compile( q, 'full' );
       assert.equal( r.isError, false );
       assert.deepEqual( r.body.modules_loaded, modules, `${ q }: modules_loaded` );
       assert.deepEqual( r.body.occupancy.truncation.demoted, demoted, `${ q }: demoted` );
       assert.equal( sha16( r.body.content ), sha, `${ q }: compiled text` );
+      assert.deepEqual( r.body.selection_record.admission_gate.dropped.ids, dropped, `${ q }: dropped association_only` );
     }
   } );
 } );

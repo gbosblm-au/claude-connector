@@ -37,9 +37,14 @@ const MUTATIONS = [
   { claim: 'D1', name: 'the declaration goes back below the filter (standard)', pattern: 'criterion 2', edits: UNHOIST },
   { claim: 'D1', name: 'a full compile\'s text changes', pattern: 'criterion 3',
     edits: [ { file: SM, find: "    ? [core, '\\n\\n' + personalityContent]", replace: "    ? [core, '\\n' + personalityContent]" } ] },
+  // CHANGED (13.60.0, WORK-ORDER-2026-12-14-01 R1): until 13.59.0 this mutation
+  // deleted the tag-web merge, which changed the selection. 13.60.0 removes that
+  // merge by design (tag web never creates a candidate), so the mutation that
+  // now changes a full compile's selection is the reverse: tag-web arrivals are
+  // merged back in at the gate.
   { claim: 'D1', name: 'a full compile\'s selection changes', pattern: 'criterion 3',
-    edits: [ { file: SM, find: '  const layer2 = layer2TagWeb(manifest, candidateMap, tagSources);\n  for (const [id, score] of Object.entries(layer2)) {\n    candidateMap[id] = Math.max(candidateMap[id] || 0, score);\n  }',
-      replace: '  const layer2 = layer2TagWeb(manifest, candidateMap, tagSources);\n  void layer2;' } ] },
+    edits: [ { file: SM, find: '  for (const id of gate.raised) candidateMap[id] = gate.scores[id];',
+      replace: '  for (const [id, s] of Object.entries(layer2)) candidateMap[id] = Math.max(candidateMap[id] || 0, s);' } ] },
   { claim: 'D2', name: 'demotion_order is assigned again', pattern: 'criterion 4',
     edits: [ { file: SM, find: "  const tier1 = candidates.filter((id) => protectedRule[id] && protectedRule[id] !== 'person_prior');",
       replace: "  const demotionOrder = (moduleMap.budget || {}).demotion_order || [];\n  const tier1 = candidates.filter((id) => protectedRule[id] && protectedRule[id] !== 'person_prior');" } ] },

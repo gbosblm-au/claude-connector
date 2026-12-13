@@ -395,7 +395,8 @@ async function main( argv ) {
     before: { summary: gBefore.summary, modules: gBefore.modules, module_lines: gBefore.module_lines, module_bytes: gBefore.module_bytes, aggregate_bytes: gBefore.aggregate_bytes, estimated_tokens: gBefore.estimated_tokens, unmeasured: gBefore.unmeasured },
     after: { summary: gAfter.summary, modules: gAfter.modules, module_lines: gAfter.module_lines, module_bytes: gAfter.module_bytes, aggregate_bytes: gAfter.aggregate_bytes, estimated_tokens: gAfter.estimated_tokens, unmeasured: gAfter.unmeasured },
     given_back: { modules: gBefore.modules - gAfter.modules, lines: gBefore.module_lines - gAfter.module_lines, bytes: gBefore.module_bytes - gAfter.module_bytes, estimated_tokens: gBefore.estimated_tokens - gAfter.estimated_tokens },
-    token_ceiling: gAfter.token_ceiling,
+    // CHANGED 13.60.0 (WORK-ORDER-2026-12-14-01 R10): token_ceiling removed;
+    // measureGuaranteed no longer reports an always-load ceiling.
   };
 
   // D4: compile before and after on a temporary copy of the volume.

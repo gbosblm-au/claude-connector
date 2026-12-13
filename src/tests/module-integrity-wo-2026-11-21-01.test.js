@@ -644,7 +644,11 @@ test( 'R16: a nested modules/ tree is one finding with its file count and duplic
 
 // ───────────────────────────── R17-R19: report shapes ─────────────────────
 
-test( 'R17: the always-load aggregate is reported on every run, naming its estimator and the policy ceiling', async () => {
+// CHANGED 13.60.0 (WORK-ORDER-2026-12-14-01 R10, R11, C12): on 13.59.0 this
+// test also asserted ceiling_kind 'policy', the ceiling_basis sentence and
+// headroom against token_ceiling. The ceiling is removed; the measurement,
+// the estimator and the module count stay, and no ceiling field is reported.
+test( 'R17: the always-load aggregate is reported on every run, naming its estimator, with no ceiling (CHANGED 13.60.0)', async () => {
   const vol = volume( { files: { 'modules/meta/a.md': 'x'.repeat( 400 ) }, fragments: { '10-m.json': [ { id: 'a', path: 'modules/meta/a.md', always_load: true } ] }, core: 'c'.repeat( 100 ) } );
   try {
     await on( vol, () => {
@@ -655,9 +659,10 @@ test( 'R17: the always-load aggregate is reported on every run, naming its estim
       assert.equal( g.aggregate_estimated_tokens, 125 );
       assert.equal( g.estimator.name, 'bytes_div_4_ceil' );
       assert.equal( g.estimator.formula, 'ceil(bytes / 4)' );
-      assert.equal( g.ceiling_kind, 'policy' );
-      assert.match( g.ceiling_basis, /policy figure, not a measured/ );
-      assert.equal( g.headroom_estimated_tokens, g.token_ceiling - 125 );
+      assert.equal( g.always_load_modules, 1 );
+      assert.deepEqual( g.modules, [ { id: 'a', basis: 'always_load', bytes: 400, estimated_tokens: 100 } ] );
+      for ( const k of [ 'token_ceiling', 'headroom_estimated_tokens', 'over_ceiling_estimated_tokens', 'ceiling_kind', 'ceiling_basis', 'ceiling_source' ] ) assert.ok( ! ( k in g ), k );
+      assert.match( g.report_basis, /without a pass or fail: nothing is compared to it/ );
     } );
   } finally { vol.done(); }
 } );

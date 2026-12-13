@@ -204,10 +204,17 @@ describe( 'scope: the compile files are the ones this release says they are', ()
   // skill-modular.js loses the line ceiling, ranks demotion by earned then total score, reads Layer 0 from
   // the gateway, and records the selection; skill-occupancy.js charges on DeepSeek's 0.3 tokens per
   // character against the 700,000 ceiling. The pin names 13.59.0's hash for both.
-  test( 'skill-modular.js and skill-occupancy.js carry the 13.59.0 hashes', async () => {
+  // CHANGED (13.60.0, WORK-ORDER-2026-12-14-01): both files change. skill-modular.js carries the
+  // admission gate (R1, R2), the condition evidence (R4) and the protected-by-rule line (R6);
+  // skill-occupancy.js changes only in its header prose (R10: the always-load figure is removed).
+  // The pin names 13.60.0's hash for both.
+  // CHANGED (13.61.0, WORK-ORDER-2026-12-14-01 R3, R5): skill-modular.js changes (keywords at token
+  // boundaries; book_reading needs a reading object and a reading act). skill-occupancy.js is untouched
+  // and keeps 13.60.0's hash.
+  test( 'skill-modular.js and skill-occupancy.js carry the 13.61.0 hashes', async () => {
     const { createHash } = await import( 'node:crypto' );
     const sha = ( rel ) => createHash( 'sha256' ).update( readFileSync( new URL( `../tools/${ rel }`, import.meta.url ) ) ).digest( 'hex' );
-    assert.equal( sha( 'skill-modular.js' ), '1c4c3be48f6c2eb677b76fe58f7e0422acd521ddb281db50ba3977813f4581ac' );
-    assert.equal( sha( 'skill-occupancy.js' ), '07507f8f8cefa0d762ced93a5f36aafc6da8db032ab293592afedca18677fe66' );
+    assert.equal( sha( 'skill-modular.js' ), '5c3e4cb28034a7670be66366b4eef41b4e33365eaece408961203fbe2c32fdc4' );
+    assert.equal( sha( 'skill-occupancy.js' ), '7c8a82e15365094bca57bfef984e22a7129559c060e3f9c4b79e25cd1bc2f370' );
   } );
 } );

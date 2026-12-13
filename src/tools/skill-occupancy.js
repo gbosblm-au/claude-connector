@@ -18,9 +18,10 @@
 // the only one that demoted anything; the token cap was measured and reported
 // and never enforced. From v13.59.0 no line figure is read for admission and
 // nothing is charged in lines (R2 route (b), R5): lines are still counted and
-// reported, as lines_returned. The 40,000 always-load policy figure
-// (module-consistency.js, SKILL_ALWAYS_LOAD_TOKEN_CEILING) is a different
-// counter and is not touched here (R12).
+// reported, as lines_returned. There is no always-load ceiling: the policy
+// figure skill_consistency_audit C-E once compared the always-load aggregate
+// to was read by no compile path and was removed in v13.60.0
+// (WORK-ORDER-2026-12-14-01 Part L). C-E still measures that aggregate.
 //
 // THE ESTIMATOR (R8, R9, R10)
 // ---------------------------

@@ -123,7 +123,11 @@ test( 'R7: C-E states the guaranteed-set figure with its population in one sente
   assert.equal( e.always_load_module_lines, expectLines, 'measured lines, not the 1005 the entries estimate' );
   assert.match( e.summary, new RegExp( `^The guaranteed set is 3 module\\(s\\) that resolve to a file \\(1 always_load only, 1 mandatory: true only, 1 carrying both; ` ) );
   assert.match( e.summary, new RegExp( `measured from the files at ${ expectLines } lines and ${ e.always_load_module_bytes } bytes` ) );
-  assert.match( e.summary, /against a 40000-token policy ceiling\.$/ );
+  // CHANGED 13.60.0 (WORK-ORDER-2026-12-14-01 R10, R11): on 13.59.0 the
+  // sentence ended "against a 40000-token policy ceiling." It now ends with
+  // the estimator, and names no ceiling.
+  assert.match( e.summary, /about \d+ estimated tokens \(ceil\(bytes \/ 4\)\)\.$/ );
+  assert.doesNotMatch( e.summary, /ceiling|headroom|40000|40,000/ );
   assert.equal( audit.always_load_aggregate.summary, e.summary, 'the every-run aggregate carries the same sentence' );
 } );
 

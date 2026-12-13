@@ -1,0 +1,124 @@
+{
+ "version": "13.60.0",
+ "previous": "13.59.0",
+ "work_orders": [
+  "WORK-ORDER-2026-12-14-01 revision 2, first pass (R9): R1, R2, R4, R6, R7, R10, R11, R12"
+ ],
+ "instruction_quoted": "can you make the attached changes for Tenax?",
+ "rulings": {
+  "admission_gate": "Option 1: enforce the threshold on inherited score; association does not admit (AGREED)",
+  "O1": "R5 wording AGREED (built in 13.61.0)",
+  "O2": "co_load and weak_co_load keep admitting (AGREED)",
+  "O4": "REMOVE THE CEILING"
+ },
+ "companion_release": "None. Gateway 2.432.0 and ts-client-gateway 5.304.0 are unchanged; neither reads the always-load figure or the admission fields.",
+ "deploy_then": [
+  "npm run wo-2026-12-14-01:ceiling-search -- --volume /data/skill/ava --json ceiling-search.json (R10, C11, C13 on the live volume; R12 dry run for Brian)",
+  "After Brian has read the R12 paragraph: the same command with --apply-r12",
+  "Read the first live compile's [compile] summary line: admitted_pool, arrived, dropped_association_only (F2: is the pool still above 100?)",
+  "R8 census on that compile (Ava)",
+  "Only then deploy 13.61.0 (R3, R5), per R9 and P7"
+ ],
+ "changed_files": {
+  "src/tools/skill-modular.js": "R1 admission gate, R2 ADMISSION_RULES and admittingLayerOf, R4 condition evidence, R6 protected-by-rule line; CRLF kept",
+  "src/tools/module-consistency.js": "R10, R11: C-E and always_load_aggregate without the ceiling; measurement kept, per-module breakdown added to the every-run aggregate",
+  "src/tools/skill-occupancy.js": "R10: header prose only",
+  "scripts/wo-2026-12-12-06-live-check.mjs": "R10: no ceiling or overage in measureGuaranteed",
+  "scripts/wo-2026-12-13-01-remove-module.mjs": "R10: token_ceiling dropped from the R4 report",
+  "scripts/wo-2026-12-14-01-ceiling-search.mjs": "NEW: R10 derived search, C13 on the volume, R12 dry run and --apply-r12",
+  "scripts/verify-wo-2026-12-14-01-mutations.mjs": "NEW: 25 mutations",
+  "scripts/verify-wo-2026-12-02-04-mutations.mjs": "CHANGED: D1 selection mutation re-targeted",
+  "scripts/verify-wo-2026-12-13-03-mutations.mjs": "CHANGED: R6, C19 probes re-targeted; C18, R31 anchors follow the new lines",
+  "src/tests/wo-2026-12-14-01.test.js": "NEW: 26 tests",
+  "package.json": "13.60.0; two npm scripts added",
+  "CHANGELOG-v13.60.0.md": "NEW",
+  "DELIVERY-v13.60.0.json": "NEW"
+ },
+ "existing_tests_modified": [
+  {
+   "file": "src/tests/wo-2026-12-13-03.test.js",
+   "change": "R6 neighbour test, C19 record, C17/C18 summary keys, R31 'none fired'",
+   "why": "R1, R4, R6"
+  },
+  {
+   "file": "src/tests/wo-2026-12-02-04.test.js",
+   "change": "FULL_13_60_0_CHANGED for three queries, measured on both versions; dropped ids asserted",
+   "why": "R1"
+  },
+  {
+   "file": "src/tests/mandatory-key.test.js",
+   "change": "no token_ceiling",
+   "why": "R10"
+  },
+  {
+   "file": "src/tests/module-files.test.js",
+   "change": "no headroom",
+   "why": "R10"
+  },
+  {
+   "file": "src/tests/module-integrity-wo-2026-11-21-01.test.js",
+   "change": "R17: no ceiling fields; per-module breakdown; report_basis",
+   "why": "R10, R11"
+  },
+  {
+   "file": "src/tests/wo-2026-12-12-06-live-check.test.js",
+   "change": "no token_ceiling or overage",
+   "why": "R10"
+  },
+  {
+   "file": "src/tests/wo-2026-12-13-01-budget.test.js",
+   "change": "summary sentence ends with the estimator",
+   "why": "R10, R11"
+  },
+  {
+   "file": "src/tests/always-load-census.test.js",
+   "change": "hash pin names 13.60.0",
+   "why": "skill-modular.js and skill-occupancy.js change"
+  }
+ ],
+ "full_suite": {
+  "runner": "node cc_suite.mjs <tree> <out.json> 2 (node --experimental-test-module-mocks --test --test-reporter=tap, one process per *.test.js / *.test.mjs file, node_modules excluded), node v22.23.5",
+  "before": {
+   "artifact": "13.59.0 as uploaded (claude-connector-v13_59_0-full.zip)",
+   "files": 98,
+   "tests": 1661,
+   "pass": 1603,
+   "fail": 41,
+   "skipped": 17
+  },
+  "after": {
+   "artifact": "13.60.0",
+   "files": 99,
+   "tests": 1687,
+   "pass": 1629,
+   "fail": 41,
+   "skipped": 17
+  },
+  "net_new_failures": 0,
+  "executed_delta": "+26, all in the new src/tests/wo-2026-12-14-01.test.js. Every other file: identical counts and identical failure names.",
+  "baseline_red_carried": 41
+ },
+ "mutation_runner": {
+  "this_order": "scripts/verify-wo-2026-12-14-01-mutations.mjs: 25/25 red, controls green",
+  "earlier_verifiers": "All 21 run on 13.59.0 and 13.60.0; outputs identical line for line after the re-targets above (module-files 74/75 both, WO-R5 baseline-red; tenax-2026-10-15 28/47 both; tenax-2026-10-17-03 0/12 both)."
+ },
+ "cross_version": {
+  "C9": "protected set (id:rule) identical to 13.59.0 on 14 compiles",
+  "C13": "13.59.0 vs 13.59.0 + R10 files only: full records identical on 14 compiles"
+ },
+ "line_endings": "skill-modular.js stays CRLF; every other changed file keeps its 13.59.0 line endings.",
+ "findings": [
+  "Part C's premise that admitting_layer layer2 means 'tag web was the only route' does not hold in 13.59.0: layer 3 and learned linkages skip modules tag web already added, and layer 4 co-reaches but loses on precedence. The decision is implemented as 'tag web never creates a candidate' rather than as a post-hoc filter.",
+  "R7 first part was already met in 13.59.0 (scored_text on the summary line).",
+  "R7 truncation established: gateway routes/ti-chat.js compileQuery = latest user message .slice(0, 400); context_hint = query.slice(0, 120).",
+  "F1 holds: guaranteed_seed is 10.",
+  "layer2TagWeb scores an arrival from its first source, not its highest (pre-existing; affects tie-breaking only after R1)."
+ ],
+ "queued_not_done": [
+  "R8 census (Ava's judgement, not code)",
+  "F2, F3, F5 measurements on the live volume",
+  "R12 --apply-r12 after Brian reads the dry run",
+  "C11 and C13 on the live volume via the search script",
+  "layer2TagWeb first-source scoring"
+ ]
+}

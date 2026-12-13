@@ -1,4 +1,4 @@
-// src/tests/wo-2026-12-13-03.test.js  (claude-connector v13.59.0)
+// src/tests/wo-2026-12-13-03.test.js  (claude-connector v13.59.0; CHANGED 13.60.0)
 // ---------------------------------------------------------------------------
 // WORK-ORDER-2026-12-13-03, "the ceilings, the store, and selection", with
 // Amendment 2 (Part F, measured not changed). Parts C, D, E, G and F4.
@@ -94,7 +94,13 @@ describe( 'Parts C and D: the token ceiling is the only ceiling', () => {
     assert.deepEqual( r.demotions.map( ( d ) => [ d.id, d.score_earned, d.score_total ] ), [ [ 'weak', 2, 2 ] ] );
   } );
 
-  test( 'R6: an inherited 5 ranks below an earned 2: a guaranteed module\'s tag-web neighbour is demoted before a lexical match', async () => {
+  // CHANGED 13.60.0 (WORK-ORDER-2026-12-14-01 R1): on 13.59.0 the tag-web
+  // neighbour entered the pool at 5 and was demoted before the lexical match
+  // (demotions [ 'neighbour' ]). Tag web no longer creates a candidate, so the
+  // neighbour never reaches the ceiling: it is recorded as dropped
+  // association_only, the lexical match loads, and nothing is demoted. Ranking
+  // by own score is still pinned by 'R6, C7' above.
+  test( 'R6 (CHANGED 13.60.0): a guaranteed module\'s tag-web neighbour never reaches the ceiling; the lexical match loads', async () => {
     const mods = [
       { id: 'anchor', body: '# Anchor\n', always_load: true, triggers: { keywords: [ 'fern' ] } },
       // The neighbour is the smaller of the two, so a ranking by total would admit it first and the
@@ -105,13 +111,14 @@ describe( 'Parts C and D: the token ceiling is the only ceiling', () => {
     volume( { modules: mods, tagWeb: { plants: [ 'fern' ] } } );
     const full = body( await SM.handleSkillCompile( { query: 'moss' } ) );
     const rec = ( id ) => full.selection_record.admitted.find( ( a ) => a.module_id === id );
-    assert.deepEqual( [ rec( 'neighbour' ).score_total, rec( 'neighbour' ).score_earned ], [ 5, 0 ] );
+    assert.deepEqual( [ rec( 'neighbour' ).score_total, rec( 'neighbour' ).score_earned, rec( 'neighbour' ).dropped_as, rec( 'neighbour' ).loaded ], [ 5, 0, 'association_only', false ] );
     const charge = ( id ) => full.occupancy.modules.find( ( m ) => m.id === id ).tokens_charged;
     const cap = full.token_ceiling.fixed_tokens + charge( 'anchor' ) + charge( 'lexical' ) + 5;
     volume( { budget: { max_compiled_tokens: cap }, modules: mods, tagWeb: { plants: [ 'fern' ] } } );
     const r = body( await SM.handleSkillCompile( { query: 'moss' } ) );
     assert.ok( r.modules_loaded.includes( 'lexical' ) );
-    assert.deepEqual( r.demotions.map( ( d ) => d.id ), [ 'neighbour' ] );
+    assert.ok( ! r.modules_loaded.includes( 'neighbour' ) );
+    assert.deepEqual( r.demotions.map( ( d ) => d.id ), [] );
   } );
 
   test( 'R36, R35: each demotion is one log line with its data; the aggregate marker carries the count and no ids', async () => {
@@ -176,15 +183,19 @@ describe( 'Part G and Amendment 2 F4: what the compile says about itself', () =>
       for ( const k of [ 'module_id', 'score_total', 'score_earned', 'score_inherited', 'admitting_layer', 'protected', 'protection_rule', 'reachable_via_co_load', 'tag_web_sources' ] ) assert.ok( k in a, `${ a.module_id } ${ k }` );
     }
     assert.deepEqual( [ rec.anchor.admitting_layer, rec.anchor.protected, rec.anchor.protection_rule, rec.anchor.score_total ], [ 'layer0', true, 'always_load', 10 ] );
-    assert.deepEqual( [ rec.neighbour.admitting_layer, rec.neighbour.score_earned, rec.neighbour.score_total, rec.neighbour.protected ], [ 'layer2', 0, 5, false ] );
+    // CHANGED 13.60.0 (R1, R2): on 13.59.0 the neighbour was admitted at
+    // layer2. Tag web is not an admitting route: it is recorded, not admitted.
+    assert.deepEqual( [ rec.neighbour.admitting_layer, rec.neighbour.score_earned, rec.neighbour.score_total, rec.neighbour.protected, rec.neighbour.dropped_as, rec.neighbour.loaded ], [ null, 0, 5, false, 'association_only', false ] );
     assert.deepEqual( rec.neighbour.tag_web_sources, [ { id: 'anchor', contribution: 5 } ] );
     assert.deepEqual( rec.neighbour.score_inherited, { amount: 5, contributors: [ { from: 'anchor', layer: 'layer2', contribution: 5 } ] } );
     assert.deepEqual( [ rec.companion.admitting_layer, rec.companion.score_total, rec.companion.reachable_via_co_load ], [ 'layer3', 0.7, true ] );
     assert.deepEqual( [ rec.lexical.admitting_layer, rec.lexical.score_earned, rec.lexical.protected, rec.lexical.protection_rule ], [ 'layer1', 6, true, 'high_confidence' ] );
     // The query, run on the record: layer2, nothing earned, total at or above 5.
+    // CHANGED 13.60.0 (WORK-ORDER-2026-12-14-01 C1): on 13.59.0 it returned
+    // [ 'neighbour' ] (count 1). After R1 nothing is admitted at layer2.
     const q = r.selection_record.admitted.filter( ( a ) => a.admitting_layer === 'layer2' && a.score_earned === 0 && a.score_total >= 5 );
-    assert.deepEqual( q.map( ( a ) => a.module_id ), [ 'neighbour' ] );
-    assert.deepEqual( r.selection_record.f4_query, { rule: 'admitting_layer layer2, score_earned 0, score_total >= 5', count: 1, protected_among_them: 0, protected_total: 2, ids: [ 'neighbour' ] } );
+    assert.deepEqual( q.map( ( a ) => a.module_id ), [] );
+    assert.deepEqual( r.selection_record.f4_query, { rule: 'admitting_layer layer2, score_earned 0, score_total >= 5', count: 0, protected_among_them: 0, protected_total: 2, ids: [] } );
   } );
 
   test( 'C20: the seed is reported as read, and it is the score a guaranteed module enters at', async () => {
@@ -214,9 +225,14 @@ describe( 'Part G and Amendment 2 F4: what the compile says about itself', () =>
     const a = JSON.parse( admitted[ 0 ].slice( admitted[ 0 ].indexOf( '{' ) ) );
     assert.deepEqual( a.modules.map( ( m ) => [ m.module_id, m.score_total ] ).sort(), [ [ 'anchor', 10 ], [ 'companion', 0.7 ], [ 'lexical', 6 ], [ 'neighbour', 5 ] ] );
     const s = JSON.parse( summary[ 0 ].slice( summary[ 0 ].indexOf( '{' ) ) );
+    // CHANGED 13.60.0 (WORK-ORDER-2026-12-14-01 R1, R4, R6, C4): four keys
+    // appended (arrived, dropped_association_only, protected_by_rule,
+    // conditions); admitted_pool is the pool past the gate, 3 (it was 4 on
+    // 13.59.0, with the tag-web neighbour in it), and the dropped id is named.
     assert.deepEqual( Object.keys( s ), [ 'path', 'ceiling_bound', 'tokens', 'lines', 'admitted_pool', 'loaded', 'demoted', 'protected', 'guaranteed', 'high_confidence',
-      'scored_text', 'seed_as_read', 'f4_query', 'person_prior', 'dispatch_rules_unread' ] );
-    assert.deepEqual( [ s.admitted_pool, s.protected, s.guaranteed, s.high_confidence, s.lines.enforced, s.tokens.cap ], [ 4, 2, 1, 1, false, 700000 ] );
+      'scored_text', 'seed_as_read', 'f4_query', 'person_prior', 'dispatch_rules_unread', 'arrived', 'dropped_association_only', 'protected_by_rule', 'conditions' ] );
+    assert.deepEqual( [ s.admitted_pool, s.arrived, s.protected, s.guaranteed, s.high_confidence, s.lines.enforced, s.tokens.cap ], [ 3, 4, 2, 1, 1, false, 700000 ] );
+    assert.deepEqual( [ s.dropped_association_only.count, s.dropped_association_only.ids ], [ 1, [ 'neighbour' ] ] );
   } );
 
   test( 'R31, R32, R38: the conditions line names what it tested; unread DISPATCH_RULES keys are named', async () => {
@@ -224,7 +240,8 @@ describe( 'Part G and Amendment 2 F4: what the compile says about itself', () =>
       session_type_profiles: {}, mid_session_auto_expansion: {}, layer1_scoring: { threshold_enter: 2 }, layer2_tag_web: {}, person_prior_config: {} } } );
     const [ res, out ] = await captured( () => SM.handleSkillCompile( { query: 'moss' } ) );
     const line = out.find( ( l ) => l.includes( 'skill-modular: conditions detected: ' ) );
-    assert.match( line, /conditions detected: none \(tested against the query, 4 characters: real_mode, ava_trigger, writing_task_named_recipient, creative_fiction, book_reading, ava_self_reference, humour_production; no session-type detector exists/ );
+    // CHANGED 13.60.0 (WORK-ORDER-2026-12-14-01 R4, C6): "none" is "none fired".
+    assert.match( line, /conditions detected: none fired \(tested against the query, 4 characters: real_mode, ava_trigger, writing_task_named_recipient, creative_fiction, book_reading, ava_self_reference, humour_production; no session-type detector exists/ );
     assert.deepEqual( body( res ).selection_record.dispatch_rules_unread, [ 'layer1_scoring', 'layer2_tag_web', 'mid_session_auto_expansion', 'session_type_profiles' ] );
   } );
 } );

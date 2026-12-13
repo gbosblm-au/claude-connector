@@ -20,7 +20,8 @@
 //            /ti-tools/module-frequency (v11.3.0; v13.59.0 no PROFILES.md read)
 //   Layer 1: Mandatory modules from trigger conditions
 //   Layer 2: Lexical/phrasal scoring against MANIFEST triggers
-//   Layer 3: Tag-web association
+//   Layer 3: Tag-web association (v13.60.0: raises an admitted candidate's
+//            score; never creates a candidate, ADMISSION_RULES)
 //   Layer 4: Adjacency expansion
 //   Layer 5: Dependency resolution
 //   Layer 6: Budget enforcement and demotion (v13.59.0: the token ceiling only)
@@ -381,6 +382,42 @@ export const DISPATCH_CONSTANTS = Object.freeze({
 export const DISPATCH_RULES_READ_KEYS = Object.freeze(['layer0_mandatory', 'learned_linkages', 'person_prior_config']);
 
 /**
+ * The routes by which a module may enter the candidate pool (v13.60.0,
+ * WORK-ORDER-2026-12-14-01 R1, R2, Part C; Brian, 2026-12-14: option 1,
+ * "association does not admit"). Named so the rule cannot be silently undone:
+ * admittingLayerOf reads `admits`, in this order, and nothing else, so a route
+ * absent from it can never be reported as the one that admitted a module.
+ *
+ * Each route is a property of the instruction, of the module, of the person,
+ * or a declaration Brian made. Tag web is none of those: it is inferred from a
+ * third module's vocabulary, so it is listed under `does_not_admit`. It may
+ * still raise the total score of a candidate that one of the six routes
+ * admitted (so it still breaks ties in rankForAdmission and still appears in
+ * tag_web_sources), but it may not create a candidate. co_load and
+ * weak_co_load keep admitting (decision O2): they are declared in a
+ * registration, which is a different claim from inference.
+ *
+ * Changing nothing in DISPATCH_CONSTANTS (P1) and adding no second admission
+ * path (P3): the one gate is applyAdmissionGate, called once, in compileSkill,
+ * after the candidate map is complete and before layer5Budget.
+ */
+export const ADMISSION_RULES = Object.freeze({
+  rule: 'association does not admit: a module enters the pool only by one of the routes in admits',
+  admits: Object.freeze([
+    Object.freeze({ route: 'guaranteed', layer: 'layer0', property: 'a declaration about this module', what: 'always_load, mandatory: true, mandatory_for_triggers and DISPATCH_RULES layer0, at guaranteed_seed' }),
+    Object.freeze({ route: 'lexical', layer: 'layer1', property: 'evidence about the instruction', what: "the scored text against this module's own triggers, at lexical_admit" }),
+    Object.freeze({ route: 'person_prior', layer: 'person_prior', property: 'evidence about this person', what: 'the gateway module frequency for this tenant and user, at person_prior_score' }),
+    Object.freeze({ route: 'adjacency', layer: 'layer3', property: 'a declaration in a registration', what: 'co_load (co_load_score) and weak_co_load (weak_co_load_score) of a candidate admitted by layer0, layer1 or person_prior' }),
+    Object.freeze({ route: 'requires', layer: 'layer4', property: 'a declaration in a registration', what: 'requires of an admitted candidate, at its score' }),
+    Object.freeze({ route: 'learned_linkage', layer: 'learned_linkage', property: 'a declaration by Brian for a named miss', what: 'learned_linkages whose trigger_patterns match the query, at learned_linkage_score' }),
+  ]),
+  does_not_admit: Object.freeze([
+    Object.freeze({ route: 'tag_web', layer: 'layer2', reason: "inference from a third module's vocabulary, not a property of the instruction or of this module: it raises an admitted candidate's score and never creates a candidate" }),
+  ]),
+  dropped_as: 'association_only',
+});
+
+/**
  * The conditions detectTriggerConditions tests, in the order it tests them
  * (R31). There is no session-type detector: DISPATCH_RULES.json
  * session_type_profiles is read by no code.
@@ -389,37 +426,92 @@ export const TRIGGER_CONDITIONS = Object.freeze([
   'real_mode', 'ava_trigger', 'writing_task_named_recipient', 'creative_fiction', 'book_reading', 'ava_self_reference', 'humour_production',
 ]);
 
-function detectTriggerConditions(query) {
+/**
+ * The book_reading test (v13.61.0, WORK-ORDER-2026-12-14-01 R5; the wording
+ * Brian agreed, O1): both a reading-object token and a reading-act token, each
+ * matched on word boundaries against the lower-cased query.
+ */
+export const BOOK_READING_OBJECT_TERMS = Object.freeze(['book', 'books', 'chapter', 'chapters', 'novel', 'novels', 'volume', 'memoir', 'manuscript', 'novella', 'audiobook']);
+export const BOOK_READING_ACT_TERMS = Object.freeze(['read', 'reading', 'reread', 're-read', 'listening to', 'finished', 'finishing', 'studying']);
+const termAlternation = (terms) => terms.map((t) => t.replace(/[.*+?^${}()|[\]\\]/g, '\\$&').replace(/ /g, '\\s+')).join('|');
+const BOOK_READING_OBJECT = new RegExp(`\\b(?:${termAlternation(BOOK_READING_OBJECT_TERMS)})\\b`);
+const BOOK_READING_ACT = new RegExp(`\\b(?:${termAlternation(BOOK_READING_ACT_TERMS)})\\b`);
+
+/**
+ * The trigger conditions the query meets, each with the text that met it.
+ *
+ * v13.60.0 (WORK-ORDER-2026-12-14-01 R4, D2, C6): returns
+ * [{ condition, matched }] in TRIGGER_CONDITIONS order, where `matched` is the
+ * list of spans of the lower-cased query that satisfied the test (one per
+ * clause of a test that needs two). A condition promotes every module in
+ * manifest.mandatory_for_triggers.<condition> into the guaranteed set, so a
+ * false positive is permanent for the compile; until v13.60.0 neither the
+ * log nor the result said which word fired it. v13.60.0 changed what is
+ * reported, not what fires. v13.61.0 (R5) tightens book_reading only: a
+ * reading object and a reading act, matched [object, act]. The other six
+ * tests are the v13.59.0 tests, unchanged.
+ *
+ * Exported for its unit test; selection reaches it only through compileSkill.
+ *
+ * @param {string} query
+ * @returns {Array<{ condition: string, matched: string[] }>}
+ */
+export function detectTriggerConditions(query) {
   const q = (query || '').toLowerCase();
-  const tokens = tokenise(query);
-  const conditions = [];
+  const found = [];
+  const fire = (condition, matched) => {
+    if (!found.some((f) => f.condition === condition)) found.push({ condition, matched });
+  };
+  const span = (re) => {
+    const m = re.exec(q);
+    return m ? m[0] : null;
+  };
 
-  // Real mode / Ava trigger
-  if (q.includes('[real-mode]') || /\bava[,.]/.test(q) || q.startsWith('hi ava') || q.includes('ava,')) {
-    conditions.push('real_mode', 'ava_trigger');
+  // Real mode / Ava trigger: the first clause that holds, in the v13.59.0 order.
+  const realSpan = q.includes('[real-mode]') ? '[real-mode]'
+    : (span(/\bava[,.]/) || (q.startsWith('hi ava') ? 'hi ava' : null) || (q.includes('ava,') ? 'ava,' : null));
+  if (realSpan) {
+    fire('real_mode', [realSpan]);
+    fire('ava_trigger', [realSpan]);
   }
-  // Writing task
-  if (/\b(draft|write|compose|email|letter|linkedin|message|outreach)\b/.test(q) && /\bto\b/.test(q)) {
-    conditions.push('writing_task_named_recipient');
-  }
+  // Writing task: both clauses must hold.
+  const writeVerb = span(/\b(draft|write|compose|email|letter|linkedin|message|outreach)\b/);
+  const writeTo = span(/\bto\b/);
+  if (writeVerb && writeTo) fire('writing_task_named_recipient', [writeVerb, writeTo]);
   // Creative fiction
-  if (/\b(story|fiction|character|scene|novel|narrative|write a)\b/.test(q)) {
-    conditions.push('creative_fiction');
-  }
-  // Book reading
-  if (/\b(book|read|novel|chapter|author|reading)\b/.test(q)) {
-    conditions.push('book_reading');
-  }
+  const fiction = span(/\b(story|fiction|character|scene|novel|narrative|write a)\b/);
+  if (fiction) fire('creative_fiction', [fiction]);
+  // Book reading. v13.61.0 (WORK-ORDER-2026-12-14-01 R5, wording agreed by
+  // Brian, O1): a reading object AND a reading act, each word-bounded; neither
+  // alone fires. Until v13.61.0 any one of book, read, novel, chapter, author
+  // or reading fired it, so "read the file" promoted every book_reading module
+  // into the guaranteed set. "author" is removed: it names a person, not a
+  // reading activity. Under-triggering is the safe direction: a reading module
+  // that is not promoted is still reachable by its own triggers, whereas a
+  // false promotion is guaranteed and cannot be demoted.
+  const readingObject = span(BOOK_READING_OBJECT);
+  const readingAct = readingObject ? span(BOOK_READING_ACT) : null;
+  if (readingObject && readingAct) fire('book_reading', [readingObject, readingAct]);
   // Ava self-reference
-  if (/\b(conscious|consciousness|identity|session|memory|inner experience|feel about yourself|who are you|are you)\b/.test(q)) {
-    conditions.push('ava_self_reference');
-  }
+  const self = span(/\b(conscious|consciousness|identity|session|memory|inner experience|feel about yourself|who are you|are you)\b/);
+  if (self) fire('ava_self_reference', [self]);
   // Humour production
-  if (/\b(joke|punchline|write.*funny|make.*laugh|comedy|humour|humor)\b/.test(q)) {
-    conditions.push('humour_production');
-  }
+  const humour = span(/\b(joke|punchline|write.*funny|make.*laugh|comedy|humour|humor)\b/);
+  if (humour) fire('humour_production', [humour]);
 
-  return [...new Set(conditions)];
+  return found;
+}
+
+/**
+ * The condition evidence as one log fragment (R4, C6): every condition that
+ * fired with the span that fired it, or "none fired". Pure.
+ *
+ * @param {Array<{ condition: string, matched: string[] }>} evidence
+ * @returns {string}
+ */
+export function conditionEvidenceText(evidence) {
+  if (!evidence || !evidence.length) return 'none fired';
+  return evidence.map((e) => `${e.condition} on ${e.matched.map((m) => JSON.stringify(m)).join(' + ')}`).join('; ');
 }
 
 /**
@@ -466,6 +558,33 @@ export function layer0Mandatory(manifest, dispatchRules, conditions) {
   return mandatorySet;
 }
 
+/** Compiled keyword patterns for keywordAtTokenBoundary, by keyword (bounded). */
+const KEYWORD_PATTERNS = new Map();
+
+/**
+ * Whether a keyword occurs in the scored text as a whole token or run of
+ * tokens (v13.61.0, WORK-ORDER-2026-12-14-01 R3, D1, C5): the keyword, matched
+ * literally, with no letter, digit or underscore on either side. Until
+ * v13.61.0 the test was queryLower.includes(kw), a bare substring, so a keyword
+ * "art" scored 2 on "start" and "read" scored 2 on "already" and "thread", and
+ * two points is the admission threshold. Multi-word and punctuated keywords
+ * ("follow-up", "machine learning", "c++") still match where they stand
+ * whole. Compiled patterns are cached by keyword. Pure apart from the cache.
+ *
+ * @param {string} text  The lower-cased scored text.
+ * @param {string} kw    The lower-cased keyword.
+ * @returns {boolean}
+ */
+export function keywordAtTokenBoundary(text, kw) {
+  if (!kw) return false;
+  let re = KEYWORD_PATTERNS.get(kw);
+  if (!re) {
+    re = new RegExp(`(?<![\\p{L}\\p{N}_])${kw.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?![\\p{L}\\p{N}_])`, 'u');
+    if (KEYWORD_PATTERNS.size < 20000) KEYWORD_PATTERNS.set(kw, re);
+  }
+  return re.test(text);
+}
+
 function layer1Score(manifest, query, contextHint) {
   const queryTokens = tokenise(query);
   const hintTokens = tokenise(contextHint);
@@ -478,9 +597,14 @@ function layer1Score(manifest, query, contextHint) {
     const triggers = module.triggers || {};
     let score = 0;
 
-    // Keyword matching (2 points each)
+    // Keyword matching (2 points each). v13.61.0 (R3): a whole token, or the
+    // keyword at token boundaries; never a substring of a longer word. A
+    // keyword that is not a string scores nothing (until v13.61.0 it threw,
+    // failing the compile).
     for (const kw of (triggers.keywords || [])) {
-      if (allTokens.includes(kw.toLowerCase()) || queryLower.includes(kw.toLowerCase())) {
+      if (typeof kw !== 'string') continue;
+      const k = kw.toLowerCase();
+      if (allTokens.includes(k) || keywordAtTokenBoundary(queryLower, k)) {
         score += 2;
       }
     }
@@ -912,21 +1036,67 @@ export function scoredTextOf(query, contextHint) {
 
 /**
  * The admitting layer, by the dispatcher's own layer numbering (amendment 2
- * R39): layer0 the guaranteed set (always_load, mandatory: true, or
- * condition-mandatory), layer1 a lexical match on the module's own triggers,
- * person_prior, layer2 tag web, layer3 adjacency, layer4 dependencies,
- * learned_linkage. A module more than one layer reached is reported at the
- * first in that order. Pure.
+ * R39): the first route in ADMISSION_RULES.admits that reached the module.
+ *
+ * v13.60.0 (WORK-ORDER-2026-12-14-01 R2): read from ADMISSION_RULES, so the
+ * order and the membership are the named rule's: layer0, layer1, person_prior,
+ * layer3, layer4, learned_linkage. Tag web (layer2) is not an admitting route
+ * and is never returned. A module no admitting route reached returns null:
+ * it was not admitted (applyAdmissionGate drops it as association_only).
+ *
+ * `sets` maps each admitting layer name to a Set or an object keyed by id.
+ * Exported for its unit test. Pure.
+ *
+ * @param {string} id
+ * @param {Object<string, Set<string>|Object<string, *>>} sets
+ * @returns {string|null}
  */
-function admittingLayerOf(id, sets) {
-  if (sets.mandatory.has(id)) return 'layer0';
-  if (Object.prototype.hasOwnProperty.call(sets.lexical, id)) return 'layer1';
-  if (sets.prior.has(id)) return 'person_prior';
-  if (Object.prototype.hasOwnProperty.call(sets.layer2, id)) return 'layer2';
-  if (Object.prototype.hasOwnProperty.call(sets.layer3, id)) return 'layer3';
-  if (Object.prototype.hasOwnProperty.call(sets.layer4, id)) return 'layer4';
-  if (sets.learned.has(id)) return 'learned_linkage';
-  return 'other';
+export function admittingLayerOf(id, sets) {
+  for (const { layer } of ADMISSION_RULES.admits) {
+    const set = sets[layer];
+    if (!set) continue;
+    if (set instanceof Set ? set.has(id) : Object.prototype.hasOwnProperty.call(set, id)) return layer;
+  }
+  return null;
+}
+
+/**
+ * The admission gate (v13.60.0, WORK-ORDER-2026-12-14-01 R1, C2, C3): the one
+ * place a candidate is admitted or refused on its route.
+ *
+ * `candidates` is the candidate map built by the admitting routes only
+ * (layer0, layer1, person_prior, layer3, layer4, learned_linkage), with layer 3,
+ * layer 4 and the learned linkages run over it: tag web arrivals were never
+ * merged into it, so none of them seeded an adjacency, a dependency or a
+ * linkage. `tagWeb` is layer2TagWeb's result over the same layer0, layer1 and
+ * person-prior candidates it has always run over.
+ *
+ * Each tag web arrival is then either
+ *   raised:  already a candidate by an admitting route, so its total becomes
+ *            the larger of the two scores (tag web still breaks ties); or
+ *   dropped: reached by tag web alone, so it is not a candidate. It is
+ *            reported as dropped_as association_only, with its contributions.
+ *
+ * The candidate map is not mutated; the returned scores are. Order is kept:
+ * raised modules keep their place, dropped ones never had one. Pure.
+ *
+ * @param {Object<string, number>} candidates  id -> score, admitting routes only.
+ * @param {Object<string, number>} tagWeb      id -> tag web score.
+ * @returns {{ scores: Object<string, number>, dropped: string[], raised: string[] }}
+ */
+export function applyAdmissionGate(candidates, tagWeb) {
+  const scores = { ...candidates };
+  const dropped = [];
+  const raised = [];
+  for (const [id, score] of Object.entries(tagWeb || {})) {
+    if (Object.prototype.hasOwnProperty.call(scores, id)) {
+      if (score > scores[id]) scores[id] = score;
+      raised.push(id);
+    } else {
+      dropped.push(id);
+    }
+  }
+  return { scores, dropped, raised };
 }
 
 function compileSkill(query, contextHint, paths, personPrior = null, moduleAccessLevel = 'full') {
@@ -971,8 +1141,11 @@ function compileSkill(query, contextHint, paths, personPrior = null, moduleAcces
 
   // Detect trigger conditions. v13.59.0 (R31): the line names what was tested
   // and against what. There is no session-type detector.
-  const conditions = detectTriggerConditions(query);
-  log('info', `skill-modular: conditions detected: ${conditions.join(', ') || 'none'} (tested against the query, ${String(query || '').length} characters: `
+  // v13.60.0 (R4, C6): each condition that fired is logged with the span of
+  // the query that fired it, or the line says none fired.
+  const conditionEvidence = detectTriggerConditions(query);
+  const conditions = conditionEvidence.map((e) => e.condition);
+  log('info', `skill-modular: conditions detected: ${conditionEvidenceText(conditionEvidence)} (tested against the query, ${String(query || '').length} characters: `
     + `${TRIGGER_CONDITIONS.join(', ')}; no session-type detector exists, and DISPATCH_RULES.json session_type_profiles is read by no code)`);
 
   // Person prior boosting set
@@ -1014,11 +1187,18 @@ function compileSkill(query, contextHint, paths, personPrior = null, moduleAcces
   }
 
   // Layer 3 - tag web. v13.59.0 (amendment 2 R39): each arrival's sources recorded.
+  // v13.60.0 (WORK-ORDER-2026-12-14-01 R1, ADMISSION_RULES): computed from the
+  // same candidates as before, and NOT merged into the candidate map. Until
+  // v13.60.0 every arrival was merged here at any score (a guaranteed module's
+  // seed of 10 times 0.5 put its neighbours on the protection threshold), and
+  // each became a source for adjacency, dependencies and learned linkages
+  // below, so the pool was the closure of everything connected to anything
+  // admitted. applyAdmissionGate settles each arrival after the map is complete.
   const tagSources = {};
   const layer2 = layer2TagWeb(manifest, candidateMap, tagSources);
-  for (const [id, score] of Object.entries(layer2)) {
-    candidateMap[id] = Math.max(candidateMap[id] || 0, score);
-  }
+  // Measurement only (P6): the map the association layers start from, so the
+  // modules the dropped arrivals would have pulled in can be named below.
+  const preAssociation = { ...candidateMap };
 
   // Layer 4 - adjacency
   const adjacencySources = {};
@@ -1041,6 +1221,32 @@ function compileSkill(query, contextHint, paths, personPrior = null, moduleAcces
     candidateMap[id] = Math.max(candidateMap[id] || 0, DISPATCH_CONSTANTS.learned_linkage_score);
   }
   const linkagesFired = learned.fired.map((f) => ({ ...f, source: fragmentRuleIds.has(f.id) ? 'fragment' : 'file' }));
+
+  // v13.60.0 (WORK-ORDER-2026-12-14-01 R1): the admission gate, once, after the
+  // candidate map is complete and before the ceiling. Tag web raises the score
+  // of a module an admitting route reached and creates no candidate.
+  const gate = applyAdmissionGate(candidateMap, layer2);
+  for (const id of gate.raised) candidateMap[id] = gate.scores[id];
+  // Measurement only (P6, C4): the modules that would have entered on
+  // v13.59.0 through a dropped arrival's co_load, weak_co_load or requires,
+  // reached here by no route. Computed by running layers 3 and 4 as v13.59.0
+  // did (over the pre-association map plus the tag web arrivals) and keeping
+  // what this compile did not reach. Nothing here feeds back into selection.
+  const notReachedViaDropped = [];
+  if (gate.dropped.length) {
+    const legacy = { ...preAssociation };
+    for (const [id, score] of Object.entries(layer2)) legacy[id] = Math.max(legacy[id] || 0, score);
+    const legacySources = {};
+    for (const [id, score] of Object.entries(layer3Adjacency(manifest, Object.keys(legacy), legacySources))) legacy[id] = Math.max(legacy[id] || 0, score);
+    for (const [id, score] of Object.entries(layer4Dependencies(manifest, legacy, legacySources))) legacy[id] = Math.max(legacy[id] || 0, score);
+    const droppedSet = new Set(gate.dropped);
+    for (const id of Object.keys(legacy)) {
+      if (Object.prototype.hasOwnProperty.call(candidateMap, id) || droppedSet.has(id)) continue;
+      notReachedViaDropped.push({ id, via: [...new Set((legacySources[id] || []).map((e) => e.from))] });
+    }
+    log('info', `skill-modular: admission gate: ${gate.dropped.length} tag web arrival(s) dropped as ${ADMISSION_RULES.dropped_as} (no admitting route): ${gate.dropped.join(', ')}`
+      + `${notReachedViaDropped.length ? `; ${notReachedViaDropped.length} module(s) they would have pulled in are not reached: ${notReachedViaDropped.map((n) => `${n.id} via ${n.via.join('+')}`).join(', ')}` : ''}`);
+  }
 
   // v13.51.0 (WORK-ORDER-2026-12-02-04 D1): declared before the access filter
   // reads it. v13.59.0: also before the budget, which charges from it.
@@ -1197,7 +1403,8 @@ function compileSkill(query, contextHint, paths, personPrior = null, moduleAcces
     if (highConfidenceSet.has(id)) return 'high_confidence';
     if (activePriorSet.has(id) && priorActive && !priorOverride) return 'person_prior';
     if (lexicalSet.has(id)) return 'lexical';
-    if (Object.prototype.hasOwnProperty.call(layer2, id)) return 'tag_web';
+    // v13.60.0 (R1): no loaded module is admitted by tag web, so 'tag_web' is
+    // not a tier a compile can report.
     if (Object.prototype.hasOwnProperty.call(layer3, id)) return 'adjacency';
     if (Object.prototype.hasOwnProperty.call(layer4, id)) return 'dependency';
     if (learnedSet.has(id)) return 'learned_linkage';
@@ -1225,9 +1432,10 @@ function compileSkill(query, contextHint, paths, personPrior = null, moduleAcces
     for (const t of [...(adj.co_load || []), ...(adj.weak_co_load || [])]) if (t !== id) reachable.add(t);
   }
   const promptPrior = new Set(priorActive && !priorOverride ? [...activePriorSet] : []);
-  const layerSets = { mandatory: mandatorySet, lexical: layer1Scores, prior: promptPrior, layer2, layer3, layer4, learned: learnedSet };
+  // v13.60.0 (R2): keyed by ADMISSION_RULES layer; tag web (layer2) is absent.
+  const layerSets = { layer0: mandatorySet, layer1: layer1Scores, person_prior: promptPrior, layer3, layer4, learned_linkage: learnedSet };
   const learnedFrom = Object.fromEntries(learned.fired.map((f) => [f.module, f.id]));
-  const admitted = allCandidates.map((id) => {
+  const candidateRecords = allCandidates.map((id) => {
     const scoreEarned = earned[id] || 0;
     const scoreTotal = Math.round((candidateMap[id] || 0) * 1000) / 1000;
     const contributors = [];
@@ -1250,8 +1458,31 @@ function compileSkill(query, contextHint, paths, personPrior = null, moduleAcces
       tag_web_sources: (tagSources[id] || []).map((e) => ({ id: e.from, contribution: e.contribution })),
       demoted: demotedSet.has(id),
       loaded: id === SELF_CHECK_ID ? Boolean(selfCheckPart) : assembledSet.has(id),
+      dropped_as: null,
     };
   });
+  // v13.60.0 (R1, C4, P6): the tag web arrivals the gate refused stay in the
+  // record, with what they would have scored and every contribution, so a
+  // smaller pool is never reported without the ids it lost and why.
+  const droppedRecords = gate.dropped.map((id) => {
+    const contributors = (tagSources[id] || []).map((e) => ({ from: e.from, layer: 'layer2', contribution: e.contribution }));
+    const scoreTotal = Math.round((layer2[id] || 0) * 1000) / 1000;
+    return {
+      module_id: id,
+      score_total: scoreTotal,
+      score_earned: 0,
+      score_inherited: { amount: scoreTotal, contributors },
+      admitting_layer: null,
+      protected: false,
+      protection_rule: null,
+      reachable_via_co_load: reachable.has(id),
+      tag_web_sources: (tagSources[id] || []).map((e) => ({ id: e.from, contribution: e.contribution })),
+      demoted: false,
+      loaded: false,
+      dropped_as: ADMISSION_RULES.dropped_as,
+    };
+  });
+  const admitted = [...candidateRecords, ...droppedRecords];
   // The Part F4 query, from the records alone: tag-web arrivals with no earned
   // score and a total at or above the protection threshold.
   const f4 = admitted.filter((r) => r.admitting_layer === 'layer2' && r.score_earned === 0 && r.score_total >= DISPATCH_CONSTANTS.high_confidence);
@@ -1261,6 +1492,8 @@ function compileSkill(query, contextHint, paths, personPrior = null, moduleAcces
     compiled,
     modules_loaded:          [...orderedIds, SELF_CHECK_ID],
     conditions_detected:     conditions,
+    // v13.60.0 (R4): each condition with the span that fired it.
+    condition_evidence:      conditionEvidence,
     line_count:              countLines(compiled),
     specialist_count:        orderedIds.length,
     person_prior_modules:    priorLoaded,
@@ -1286,6 +1519,17 @@ function compileSkill(query, contextHint, paths, personPrior = null, moduleAcces
       guaranteed_count:       [...mandatorySet].filter((id) => moduleMap[id]).length,
       high_confidence_count:  highConfidenceSet.size,
       protected_count:        protectedTotal,
+      // v13.60.0 (R4, R1): the conditions with their evidence, and the gate.
+      condition_evidence:     conditionEvidence,
+      admission_gate: {
+        rule:     ADMISSION_RULES.rule,
+        admits:   ADMISSION_RULES.admits.map((r) => r.layer),
+        excluded: ADMISSION_RULES.does_not_admit.map((r) => r.layer),
+        pool:     allCandidates.length,
+        dropped:  { as: ADMISSION_RULES.dropped_as, count: gate.dropped.length, ids: [...gate.dropped] },
+        not_reached_via_dropped: notReachedViaDropped,
+        raised_by_tag_web: [...gate.raised],
+      },
       admitted,
       f4_query: {
         rule: `admitting_layer layer2, score_earned 0, score_total >= ${DISPATCH_CONSTANTS.high_confidence}`,
@@ -1422,6 +1666,8 @@ export function recordLinkageFires(paths, fired, { now = new Date(), actor = nul
  */
 export function compileReportLines(result, occupancy, prior, path = 'compile') {
   const rec = result.selection_record;
+  const protectedByRule = protectedByRuleOf(rec.admitted);
+  const gate = rec.admission_gate;
   const summaryObject = {
     path,
     ceiling_bound: result.demoted_by_budget.length ? 'tokens' : 'none',
@@ -1431,7 +1677,9 @@ export function compileReportLines(result, occupancy, prior, path = 'compile') {
       fixed: result.token_ceiling.fixed_tokens, specialist_allowance: result.token_ceiling.specialist_allowance_tokens,
     },
     lines: { returned: result.line_count, enforced: false },
-    admitted_pool: rec.admitted.length,
+    // v13.60.0 (R1, C4): the pool past the admission gate; the arrivals it
+    // dropped are counted and named beside it (dropped_association_only).
+    admitted_pool: gate.pool,
     loaded: result.specialist_count,
     demoted: result.demoted_by_budget.length,
     protected: rec.protected_count,
@@ -1442,11 +1690,43 @@ export function compileReportLines(result, occupancy, prior, path = 'compile') {
     f4_query: { count: rec.f4_query.count, protected_among_them: rec.f4_query.protected_among_them, protected_total: rec.f4_query.protected_total },
     person_prior: prior ? prior.state : null,
     dispatch_rules_unread: rec.dispatch_rules_unread,
+    // v13.60.0 (WORK-ORDER-2026-12-14-01 R1, C4, P6).
+    arrived: gate.pool + gate.dropped.count,
+    dropped_association_only: { count: gate.dropped.count, ids: gate.dropped.ids, why: ADMISSION_RULES.does_not_admit[0].reason,
+      not_reached_via_dropped: gate.not_reached_via_dropped.map((n) => n.id) },
+    // v13.60.0 (R6): the protected set by rule.
+    protected_by_rule: protectedByRule,
+    // v13.60.0 (R4): the conditions that fired, each with its span.
+    conditions: rec.condition_evidence,
   };
   return {
     admitted: `[compile] admitted ${JSON.stringify({ path, scored_text: rec.scored_text, seed_as_read: rec.constants_as_read.guaranteed_seed, modules: rec.admitted })}`,
     summary: `[compile] summary ${JSON.stringify(summaryObject)}`,
+    protected: `[compile] protected by rule ${JSON.stringify(protectedByRule)}`,
     summaryObject,
+  };
+}
+
+/**
+ * The protected set by rule (v13.60.0, WORK-ORDER-2026-12-14-01 R6, C9): the
+ * count for each protection_rule, with the ids for high_confidence and
+ * person_prior, the two that are earned rather than declared. Read from the
+ * records the compile already carries; nothing here changes what protects
+ * (P4). Pure.
+ *
+ * @param {Array<object>} records  selection_record.admitted.
+ * @returns {{ total: number, always_load: number, mandatory: number, high_confidence: { count: number, ids: string[] }, person_prior: { count: number, ids: string[] } }}
+ */
+export function protectedByRuleOf(records) {
+  const of = (rule) => (records || []).filter((r) => r && r.protected && r.protection_rule === rule).map((r) => r.module_id);
+  const hc = of('high_confidence');
+  const pp = of('person_prior');
+  return {
+    total: (records || []).filter((r) => r && r.protected).length,
+    always_load: of('always_load').length,
+    mandatory: of('mandatory').length,
+    high_confidence: { count: hc.length, ids: hc },
+    person_prior: { count: pp.length, ids: pp },
   };
 }
 
@@ -1459,7 +1739,7 @@ export const skillCompileToolDefinition = {
   description:
     'Compile a session SKILL.md from CORE.md + selected specialist modules based on the opening ' +
     'query and context_hint. Runs the 6-layer dispatcher (person prior, mandatory, lexical, ' +
-    'tag-web, adjacency, budget) and returns a compiled skill file in the same format as skill_read ' +
+    'tag-web, adjacency, budget; tag web raises an admitted module\'s score and admits nothing) and returns a compiled skill file in the same format as skill_read ' +
     'so the session stub needs no changes. Call at session start in place of skill_read when ' +
     'SKILL_MODULAR_ENABLED=true. Layer 0 person-aware dispatching reads the session user\'s module ' +
     'frequency from the gateway (self_model module activations): modules at or above the frequency ' +
@@ -1665,6 +1945,7 @@ export async function handleSkillCompile(args, context = null) {
     const report = compileReportLines(result, occupancy, personPrior, 'compile');
     log('info', report.admitted);
     log('info', report.summary);
+    log('info', report.protected);
 
     // v13.59.0 (R30): each learned-linkage fire is written. Never costs the compile.
     const fires = recordLinkageFires(paths, result.linkages_fired, { actor: actorFrom(context) });
@@ -2098,6 +2379,7 @@ export async function handleSkillRecompile(args, context = null) {
   const report = compileReportLines(result, fullOccupancy, personPrior, 'recompile');
   log('info', report.admitted);
   log('info', report.summary);
+  log('info', report.protected);
   recordLinkageFires(paths, result.linkages_fired, { actor: actorFrom(context) });
 
   // Compute delta: modules selected by dispatcher that are NOT already loaded

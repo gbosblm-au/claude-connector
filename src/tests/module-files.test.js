@@ -336,7 +336,10 @@ test( 'C-E: the always-load aggregate moves by exactly the module added (nine, t
       const added = Buffer.byteLength( files[ 'modules/m/m10.md' ] );
       assert.equal( ten.aggregate_bytes - nine.aggregate_bytes, added );
       assert.equal( ten.aggregate_estimated_tokens, Math.ceil( ten.aggregate_bytes / 4 ) );
-      assert.equal( ten.headroom_estimated_tokens, 40000 - ten.aggregate_estimated_tokens );
+      // CHANGED 13.60.0 (WORK-ORDER-2026-12-14-01 R10, R11): on 13.59.0 this
+      // asserted headroom against 40000. The aggregate is still measured; no
+      // headroom is reported.
+      assert.ok( ! ( 'headroom_estimated_tokens' in ten ) );
     } );
   } finally { vol.done(); }
 } );

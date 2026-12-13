@@ -101,5 +101,9 @@ test( 'R6, R12: C-E and the always-load census count a mandatory module, naming 
   assert.equal( e.always_load_modules, 2 );
   assert.deepEqual( [ e.guaranteed_by.mandatory_only, e.guaranteed_by.always_load_only ], [ 2, 0 ] );
   assert.deepEqual( e.modules.map( ( m ) => m.basis ), [ 'mandatory', 'mandatory' ] );
-  assert.equal( e.token_ceiling, 40000 );
+  // CHANGED 13.60.0 (WORK-ORDER-2026-12-14-01 R10, R11): on 13.59.0 this
+  // asserted token_ceiling 40000. There is no always-load ceiling now; the
+  // measurement stays and no ceiling field is reported.
+  assert.ok( ! ( 'token_ceiling' in e ) && ! ( 'headroom_estimated_tokens' in e ) );
+  assert.equal( e.aggregate_estimated_tokens, Math.ceil( e.aggregate_bytes / 4 ) );
 } );

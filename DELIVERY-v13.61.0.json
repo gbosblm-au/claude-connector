@@ -1,0 +1,63 @@
+{
+ "version": "13.61.0",
+ "previous": "13.60.0",
+ "work_orders": [
+  "WORK-ORDER-2026-12-14-01 revision 2, second pass (R9): R3, R5"
+ ],
+ "instruction_quoted": "can you make the attached changes for Tenax?",
+ "rulings": {
+  "O1": "R5 wording AGREED",
+  "R9": "R1 lands alone and is measured; R3 and R5 land in a second pass"
+ },
+ "deploy_order": "After 13.60.0 is live and measured (F2 pool, R8 census). Not together with 13.60.0 (P7).",
+ "companion_release": "None.",
+ "changed_files": {
+  "src/tools/skill-modular.js": "R3 keywordAtTokenBoundary in layer1Score; R5 BOOK_READING_OBJECT_TERMS / BOOK_READING_ACT_TERMS in detectTriggerConditions; CRLF kept; a non-string keyword scores nothing (it threw before)",
+  "src/tests/wo-2026-12-14-01-pass2.test.js": "NEW: 11 tests",
+  "src/tests/wo-2026-12-14-01.test.js": "CHANGED: three R4 witnesses moved off 'read the file'",
+  "src/tests/always-load-census.test.js": "CHANGED: hash pin names 13.61.0",
+  "scripts/verify-wo-2026-12-14-01-mutations.mjs": "CHANGED: R4 anchor moved; 10 pass-2 mutations added",
+  "package.json": "13.61.0",
+  "CHANGELOG-v13.61.0.md": "NEW",
+  "DELIVERY-v13.61.0.json": "NEW"
+ },
+ "full_suite": {
+  "runner": "node cc_suite.mjs <tree> <out.json> 2 (node --experimental-test-module-mocks --test --test-reporter=tap, one process per test file), node v22.23.5",
+  "before": {
+   "artifact": "13.60.0 (this delivery)",
+   "files": 99,
+   "tests": 1687,
+   "pass": 1629,
+   "fail": 41,
+   "skipped": 17
+  },
+  "after": {
+   "artifact": "13.61.0",
+   "files": 100,
+   "tests": 1698,
+   "pass": 1640,
+   "fail": 41,
+   "skipped": 17
+  },
+  "against_13_59_0": {
+   "files": 98,
+   "tests": 1661,
+   "pass": 1603,
+   "fail": 41,
+   "skipped": 17
+  },
+  "net_new_failures": 0,
+  "executed_delta": "+11 against 13.60.0, all in src/tests/wo-2026-12-14-01-pass2.test.js; every other file identical in counts and failure names",
+  "baseline_red_carried": 41
+ },
+ "mutation_runner": {
+  "this_order": "scripts/verify-wo-2026-12-14-01-mutations.mjs: 35/35 red, controls green",
+  "earlier_verifiers": "All other 21 outputs identical to 13.60.0's"
+ },
+ "cross_version": "Against 13.60.0 on 14 compiles: only 'please read the file' differs (book_reading no longer fires; two condition-promoted reading modules not loaded).",
+ "line_endings": "skill-modular.js stays CRLF.",
+ "queued_not_done": [
+  "R8 census after 13.61.0 (Ava)",
+  "layer2TagWeb first-source scoring (carried)"
+ ]
+}

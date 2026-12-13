@@ -32,8 +32,9 @@
 //       and resolved_is_registered on every duplicate group.
 //   R14 multi_id_file findings under C-C.
 //   R16 nested module trees reported as one finding per tree.
-//   R17 the always-load aggregate on every run, naming its estimator, with the
-//       ceiling stated as a policy figure.
+//   R17 the always-load aggregate on every run, naming its estimator.
+//       v13.60.0 (WORK-ORDER-2026-12-14-01 R10, R11): the 40,000-token policy
+//       figure it was compared against is removed. The measurement stays.
 //   R18 C-H grouped by module pair, ranked, top 20, generic triggers apart.
 //   R19 C-I drift count, the worst 10, and field_unmaintained.
 //   G2  C-A manifest entries without a file grouped by source fragment.
@@ -106,13 +107,20 @@ export const STATUS_MEANINGS = Object.freeze({
   unverified: 'the floor failed: no modules were read (or the scan was truncated), so no check could have run',
 });
 
-/** The always-load token ceiling C-E reports headroom against, and where it came from. */
-function alwaysLoadCeiling() {
-  const set = process.env.SKILL_ALWAYS_LOAD_TOKEN_CEILING;
-  const raw = parseInt(set || '40000', 10);
-  const valid = Number.isFinite(raw) && raw > 0;
-  return { value: valid ? raw : 40000, source: set && valid ? 'SKILL_ALWAYS_LOAD_TOKEN_CEILING' : 'default (40000)' };
-}
+/**
+ * v13.60.0 (WORK-ORDER-2026-12-14-01 Part L, R10, R11; Brian, 2026-12-14:
+ * "REMOVE THE CEILING"): C-E no longer compares the always-load aggregate to a
+ * policy figure. Until this release it reported headroom against 40,000
+ * estimated tokens (SKILL_ALWAYS_LOAD_TOKEN_CEILING), a figure no compile path
+ * read, so the comparison could refuse nothing and produced a verdict that was
+ * always a failure and never a decision. The environment variable is no
+ * longer read. The aggregate itself is still measured and reported, in bytes
+ * and estimated tokens, with the estimator named, the module count and the
+ * per-module breakdown (R11, P9). This changes nothing that loads: the compile
+ * never imported this file, and its only ceiling is
+ * MANIFEST.json budget.max_compiled_tokens (skill-occupancy.js).
+ */
+export const ALWAYS_LOAD_REPORT_BASIS = 'a measurement, reported without a pass or fail: nothing is compared to it (the policy figure was removed on 2026-12-14, WORK-ORDER-2026-12-14-01 Part L)';
 
 /** Rough token estimate: bytes / 4, rounded up. Stated, not hidden: it is not a tokenizer count. */
 const TOKEN_METHOD = 'estimated as ceil(bytes / 4); a rule of thumb for English text, not a tokenizer count';
@@ -121,9 +129,8 @@ const tokensOf = (bytes) => Math.ceil(bytes / 4);
 const TOKEN_ESTIMATOR = Object.freeze({
   name: 'bytes_div_4_ceil',
   formula: 'ceil(bytes / 4)',
-  kind: 'rule of thumb for English text; not a tokenizer count, so the true figure can sit either side of the ceiling',
+  kind: 'rule of thumb for English text; not a tokenizer count, so the true figure can sit either side of it',
 });
-const CEILING_BASIS = 'a policy figure, not a measured context limit: set by SKILL_ALWAYS_LOAD_TOKEN_CEILING (default 40000)';
 
 /** The compile's line counter (skill-modular.js countLines). */
 const compileLines = (text) => (text ? String(text).split('\n').length : 0);
@@ -383,7 +390,7 @@ function checkF(snapshot, resolutions) {
 }
 
 /**
- * C-E: aggregate always-load size and headroom.
+ * C-E: aggregate always-load size.
  *
  * v13.56.0 (WORK-ORDER-2026-12-12-06 R6, R12): the set measured is the one the
  * compile guarantees on every session, which from this release is every
@@ -393,8 +400,6 @@ function checkF(snapshot, resolutions) {
  * comparable by key. Bytes are the files' (Prohibition 3).
  */
 export function checkE(snapshot, resolutions) {
-  const ceilingInfo = alwaysLoadCeiling();
-  const ceiling = ceilingInfo.value;
   const items = [];
   const unmeasured = [];
   const core = join(snapshot.paths.avaDir, 'CORE.md');
@@ -427,8 +432,8 @@ export function checkE(snapshot, resolutions) {
     + `(${guaranteedBy.always_load_only} always_load only, ${guaranteedBy.mandatory_only} mandatory: true only, ${guaranteedBy.both} carrying both; `
     + `registrations merged from MANIFEST.json, MANIFEST_APPEND.json and every fragment; ${unmeasured.length} more registered but unresolved), `
     + `measured from the files at ${moduleLines} lines and ${moduleBytes} bytes, about ${tokensOf(moduleBytes)} estimated tokens; `
-    + `with CORE.md (${coreBytes} bytes) the always-injected total is ${totalBytes} bytes, about ${totalTokens} estimated tokens, `
-    + `against a ${ceiling}-token policy ceiling.`;
+    + `with CORE.md (${coreBytes} bytes) the always-injected total is ${totalBytes} bytes, about ${totalTokens} estimated tokens `
+    + `(${TOKEN_ESTIMATOR.formula}).`;
   const also = [];
   const personality = join(snapshot.paths.avaDir, 'PERSONALITY.md');
   if (existsSync(personality)) also.push({ name: 'PERSONALITY.md', bytes: statSync(personality).size, why: 'injected after CORE on every compile when present' });
@@ -437,7 +442,7 @@ export function checkE(snapshot, resolutions) {
     also.push({ name: 'meta-self-check', path: selfCheck.resolved_path, bytes: statSync(selfCheck.resolved_path_absolute).size, why: 'appended last on every compile' });
   }
   return {
-    name: 'Aggregate always-load size and headroom',
+    name: 'Aggregate always-load size',
     severity: 'medium',
     confidence: 'high for bytes; tokens are an estimate',
     always_load_modules: items.length,
@@ -449,14 +454,9 @@ export function checkE(snapshot, resolutions) {
     core_bytes: coreBytes,
     aggregate_bytes: totalBytes,
     aggregate_estimated_tokens: totalTokens,
-    token_ceiling: ceiling,
-    headroom_estimated_tokens: ceiling - totalTokens,
-    over_ceiling_estimated_tokens: Math.max(0, totalTokens - ceiling),
     token_method: TOKEN_METHOD,
     estimator: TOKEN_ESTIMATOR,
-    ceiling_kind: 'policy',
-    ceiling_basis: CEILING_BASIS,
-    ceiling_source: ceilingInfo.source,
+    report_basis: ALWAYS_LOAD_REPORT_BASIS,
     modules: items,
     unmeasured,
     also_always_injected_not_in_aggregate: also,
@@ -475,13 +475,9 @@ function alwaysLoadAggregate(e) {
     core_bytes: e.core_bytes,
     aggregate_bytes: e.aggregate_bytes,
     aggregate_estimated_tokens: e.aggregate_estimated_tokens,
-    token_ceiling: e.token_ceiling,
-    headroom_estimated_tokens: e.headroom_estimated_tokens,
-    over_ceiling_estimated_tokens: e.over_ceiling_estimated_tokens,
     estimator: e.estimator,
-    ceiling_kind: e.ceiling_kind,
-    ceiling_basis: e.ceiling_basis,
-    ceiling_source: e.ceiling_source,
+    report_basis: e.report_basis,
+    modules: e.modules.map((m) => ({ id: m.id, basis: m.basis, bytes: m.bytes, estimated_tokens: m.estimated_tokens })),
     unmeasured: e.unmeasured.length,
   };
 }
@@ -1304,7 +1300,7 @@ export const skillConsistencyAuditToolDefinition = {
     + 'C-C the file the compile resolves for each registered id, with ambiguity reported rather than picked silently; '
     + 'C-D CORE.md, MANIFEST.json, DISPATCH_RULES.json and references/manifest/ present once, and every shadow copy; '
     + 'C-F one id registered in more than one place. Advisory, never added to the deterministic results: C-E the '
-    + 'always-load total in bytes and estimated tokens against the ceiling; C-G provides against body content '
+    + 'always-load total in bytes and estimated tokens, reported and compared to no figure; C-G provides against body content '
     + '(self-calibrated, dropped above 20% on a 10-module sample); C-H trigger collisions; C-I line_count_estimate and '
     + 'version drift; C-L derived registration quality (stopword-only phrases, refusals recorded in trigger_dropped, frontmatter phrases the registration does not hold, path-segment keywords, stale version, line count off '
     + 'by more than 20%, provides with a space, U+FFFD or a double space in a fragment string). C-F also judges each duplicate: '
@@ -1321,7 +1317,7 @@ export const skillConsistencyAuditToolDefinition = {
     + 'audit never edits the register. Also on every run: divergent_frozen_registration (the D11 invariant that no '
     + 'divergent id is registered in MANIFEST.json or MANIFEST_APPEND.json, with resolved_is_registered per group; '
     + 'report only), nested_module_trees (one finding per nested modules/ tree; report only) and always_load_aggregate '
-    + '(bytes, estimated tokens, the estimator by name, and the ceiling stated as a policy figure).',
+    + '(bytes, estimated tokens, the estimator by name, the module count and each module, compared to no figure).',
   inputSchema: {
     type: 'object',
     properties: {

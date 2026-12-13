@@ -16,10 +16,11 @@
  *                how each path is read by the compile.
  *   R12, C12     the guaranteed set measured from the files under both rules,
  *                always_load alone (13.55.0) and always_load or mandatory: true
- *                (13.56.0): modules, bytes, CORE bytes, estimated tokens, the
- *                byte and module deltas, and the overage against the token
- *                ceiling (40,000 unless SKILL_ALWAYS_LOAD_TOKEN_CEILING says
- *                otherwise). Bytes are the files', never line_count_estimate.
+ *                (13.56.0): modules, bytes, CORE bytes, estimated tokens and
+ *                the byte and module deltas. Bytes are the files', never
+ *                line_count_estimate. CHANGED 13.60.0 (WORK-ORDER-2026-12-14-01
+ *                R10, R11): no overage is reported, because no always-load
+ *                ceiling exists; SKILL_ALWAYS_LOAD_TOKEN_CEILING is not read.
  *   R10, C5, C10 the mandatory-load gate in volume mode: before = the
  *                volume's MANIFEST_APPEND.json, after = --after.
  *   R11, C13     the gate again with --after carrying mandatory: false on one
@@ -211,8 +212,6 @@ export function measureGuaranteed( avaDir, merged, resolveModulePath, paths, rul
   const corePath = join( avaDir, 'CORE.md' );
   const core = existsSync( corePath ) ? statSync( corePath ).size : 0;
   const moduleBytes = items.reduce( ( s, x ) => s + x.bytes, 0 );
-  const raw = parseInt( process.env.SKILL_ALWAYS_LOAD_TOKEN_CEILING || '40000', 10 );
-  const ceiling = Number.isFinite( raw ) && raw > 0 ? raw : 40000;
   const tokens = Math.ceil( ( moduleBytes + core ) / 4 );
   const moduleLines = items.reduce( ( s, x ) => s + x.lines, 0 );
   const n = ( b ) => items.filter( ( x ) => x.basis === b ).length;
@@ -224,7 +223,7 @@ export function measureGuaranteed( avaDir, merged, resolveModulePath, paths, rul
     + `about ${ Math.ceil( moduleBytes / 4 ) } estimated tokens; with CORE.md (${ core } bytes), ${ moduleBytes + core } bytes and about ${ tokens } estimated tokens.`;
   return {
     rule, modules: items.length, module_bytes: moduleBytes, module_lines: moduleLines, summary, core_bytes: core, aggregate_bytes: moduleBytes + core,
-    estimated_tokens: tokens, token_ceiling: ceiling, overage_estimated_tokens: Math.max( 0, tokens - ceiling ),
+    estimated_tokens: tokens,
     estimator: 'ceil(bytes / 4), as C-E', items, unmeasured,
   };
 }
@@ -291,7 +290,7 @@ async function main( argv ) {
   console.log( text );
   console.log( `\nR2: token ceiling ${ r2.arithmetic }. ${ r2.statement }${ r2.line_keys_not_read.length ? ` Present and not read: ${ r2.line_keys_not_read.join( ', ' ) }.` : '' }` );
   console.log( `R15: mandatory: true in MANIFEST.json ${ r15.by_source[ 'MANIFEST.json' ].mandatory_true }, MANIFEST_APPEND.json ${ r15.by_source[ 'MANIFEST_APPEND.json' ].mandatory_true }.` );
-  console.log( `R12: ${ r12.before_rule_13_55.modules } -> ${ r12.after_rule_13_56.modules } modules, ${ r12.before_rule_13_55.aggregate_bytes } -> ${ r12.after_rule_13_56.aggregate_bytes } bytes, ~${ r12.after_rule_13_56.estimated_tokens } est. tokens against ${ r12.after_rule_13_56.token_ceiling } (overage ${ r12.after_rule_13_56.overage_estimated_tokens }).` );
+  console.log( `R12: ${ r12.before_rule_13_55.modules } -> ${ r12.after_rule_13_56.modules } modules, ${ r12.before_rule_13_55.aggregate_bytes } -> ${ r12.after_rule_13_56.aggregate_bytes } bytes, ~${ r12.after_rule_13_56.estimated_tokens } est. tokens (ceil(bytes / 4); measured, no ceiling).` );
   console.log( `R10: gate ${ r10.pass ? 'PASS' : 'FAIL' } on the volume budget (${ r10.budget.resolved.max_compiled_tokens } tokens); evicted: ${ r10.evicted.length ? r10.evicted.map( ( e ) => `${ e.id } on "${ e.query }"` ).join( '; ' ) : 'none' }; guarantee_unmet: ${ r10.guarantee_unmet.length ? r10.guarantee_unmet.map( ( g ) => g.id ).join( ', ' ) : 'none' }.` );
   if ( controlTouched ) console.log( `R11: control ${ report.r11_negative_control.reading }` );
   return 0;

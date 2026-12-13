@@ -82,5 +82,7 @@ test( 'R12, C12: the guaranteed set is measured from file bytes under both rules
   assert.deepEqual( [ before.modules, before.module_bytes, before.core_bytes ], [ 2, 108, 5 ] );
   assert.deepEqual( [ after.modules, after.module_bytes ], [ 3, 148 ] );
   assert.equal( after.estimated_tokens, Math.ceil( ( 148 + 5 ) / 4 ) );
-  assert.equal( after.token_ceiling, 40000 );
+  // CHANGED 13.60.0 (WORK-ORDER-2026-12-14-01 R10): on 13.59.0 this asserted
+  // token_ceiling 40000. measureGuaranteed reports no ceiling and no overage.
+  assert.ok( ! ( 'token_ceiling' in after ) && ! ( 'overage_estimated_tokens' in after ) );
 } );

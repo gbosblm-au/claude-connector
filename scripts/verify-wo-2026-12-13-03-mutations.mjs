@@ -39,7 +39,10 @@ const MUTATIONS = [
   m( 'C2', 'a line key binds the compile again', T, 'a one-line line budget demotes nothing', SM,
     '    earned, total: candidateMap, cap: tokenCap.cap, fixed: fixedTokens,',
     '    earned, total: candidateMap, cap: (manifest.budget && manifest.budget.max_compiled_lines) ? fixedTokens : tokenCap.cap, fixed: fixedTokens,' ),
-  m( 'R6', 'demotion is ranked by total score first', T, 'an inherited 5 ranks below an earned 2', SM,
+  // CHANGED (13.60.0, WORK-ORDER-2026-12-14-01 R1): the tag-web neighbour that
+  // probe ranked never reaches the ceiling now, so the probe is the pure
+  // rankForAdmission check in wo-2026-12-02-04 criterion 5.
+  m( 'R6', 'demotion is ranked by total score first', 'src/tests/wo-2026-12-02-04.test.js', 'criterion 5', SM,
     '  return [...ids].sort((a, b) => ((earned[b] || 0) - (earned[a] || 0))\n    || ((total[b] || 0) - (total[a] || 0))',
     '  return [...ids].sort((a, b) => ((total[b] || 0) - (total[a] || 0))\n    || ((earned[b] || 0) - (earned[a] || 0))' ),
   m( 'R6', 'demotion walks candidate order again', T, 'a later, stronger lexical match survives', SM,
@@ -58,7 +61,10 @@ const MUTATIONS = [
     '  const tokenCap = compileTokenCap(manifest);\n', '  const tokenCap = compileTokenCap(manifest);\n  const coreReserve = (manifest.budget || {}).core_reserve_lines;\n' ),
 
   // Amendment 2 F4, R25, R31, R37, R38 (C13, C17 to C20)
-  m( 'C19', 'inherited score confers protection', T, 'every candidate carries the seven fields', SM,
+  // CHANGED (13.60.0, WORK-ORDER-2026-12-14-01 R1): the only module with an
+  // inherited 5 in that probe is now dropped before the ceiling, so the probe is
+  // a module admitted by co_load whose total tag web raised to 5.
+  m( 'C19', 'inherited score confers protection', 'src/tests/wo-2026-12-14-01.test.js', 'reached by tag web AND by co_load or requires', SM,
     "    else if (highConfidenceSet.has(id)) protectedRule[id] = 'high_confidence';",
     "    else if (highConfidenceSet.has(id) || (total[id] || 0) >= DISPATCH_CONSTANTS.high_confidence) protectedRule[id] = 'high_confidence';" ),
   m( 'C19', 'tag-web sources are not recorded', T, 'every candidate carries the seven fields', SM,
@@ -71,10 +77,12 @@ const MUTATIONS = [
   m( 'C13', 'the scored text leaves out the hint', T, 'the scored text is the query and the hint', SM,
     "  const text = `${query || ''} ${contextHint || ''}`;", "  const text = `${query || ''}`;" ),
   m( 'C18', 'the summary line is not logged', T, 'one admitted line and one summary line per compile', SM,
-    "    log('info', report.summary);\n\n    // v13.59.0 (R30): each learned-linkage fire is written.", '\n    // v13.59.0 (R30): each learned-linkage fire is written.' ),
+    // CHANGED (13.60.0, WORK-ORDER-2026-12-14-01 R6): the protected line now follows it.
+    "    log('info', report.summary);\n    log('info', report.protected);\n\n    // v13.59.0 (R30): each learned-linkage fire is written.", "    log('info', report.protected);\n\n    // v13.59.0 (R30): each learned-linkage fire is written." ),
   m( 'R31', 'the conditions line does not say what it tested', T, 'the conditions line names what it tested', SM,
-    "  log('info', `skill-modular: conditions detected: ${conditions.join(', ') || 'none'} (tested against the query, ${String(query || '').length} characters: `",
-    "  log('info', `skill-modular: conditions detected: ${conditions.join(', ') || 'none'} (`" ),
+    // CHANGED (13.60.0, WORK-ORDER-2026-12-14-01 R4): the line now carries the evidence.
+    "  log('info', `skill-modular: conditions detected: ${conditionEvidenceText(conditionEvidence)} (tested against the query, ${String(query || '').length} characters: `",
+    "  log('info', `skill-modular: conditions detected: ${conditionEvidenceText(conditionEvidence)} (`" ),
   m( 'R38', 'unread DISPATCH_RULES keys are not named', T, 'the conditions line names what it tested', SM,
     '  const dispatchRulesUnread = Object.keys(dispatchRules).filter((k) => !DISPATCH_RULES_READ_KEYS.includes(k)).sort();',
     '  const dispatchRulesUnread = [];' ),
