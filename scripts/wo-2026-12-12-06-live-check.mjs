@@ -149,25 +149,28 @@ export function pathsFor( base, avaDir ) {
   return out;
 }
 
-/** R2: the specialist pool, inputs named, absent inputs said to be absent. */
-export function specialistPool( budget, resolveLineBudget ) {
+/**
+ * R2: the ceiling the specialists are held to, inputs named, absent inputs said
+ * to be absent. v13.59.0 (WORK-ORDER-2026-12-13-03 R11): the token ceiling is the
+ * only ceiling (skill-occupancy.js compileTokenCap); the specialists' allowance
+ * is it less CORE, PERSONALITY and the self-check, which each compile measures
+ * and reports (token_ceiling). Line keys in the budget are named as not read.
+ */
+export function specialistPool( budget, compileTokenCap ) {
   const b = budget && typeof budget === 'object' ? budget : {};
-  const r = resolveLineBudget( b );
-  const input = ( k, used ) => ( { key: k, in_file: Object.prototype.hasOwnProperty.call( b, k ), value_in_file: b[ k ] ?? null, value_used: used } );
-  const inputs = [ input( 'max_compiled_lines', r.maxLines ), input( 'core_reserve_lines', r.coreLines ), input( 'frame_lane_lines', r.frameLaneLines ) ];
-  const absent = inputs.filter( ( i ) => ! i.in_file || ! b[ i.key ] ).map( ( i ) => i.key );
+  const cap = compileTokenCap( { budget: b } );
+  const inFile = Object.prototype.hasOwnProperty.call( b, 'max_compiled_tokens' ) && Number( b.max_compiled_tokens ) > 0;
+  const lineKeys = [ 'max_compiled_lines', 'core_reserve_lines', 'frame_lane_lines', 'specialist_budget_lines', 'demotion_order' ];
   return {
-    specialist_lines: r.specialistLines,
-    arithmetic: `${ r.maxLines } (max_compiled_lines) - ${ r.coreLines } (core_reserve_lines) - ${ r.frameLaneLines } (frame_lane_lines) = ${ r.specialistLines }`,
-    inputs,
-    computed_by: 'src/tools/skill-modular.js resolveLineBudget (max - core - lane; max and core fall back to 750 and 250 when absent or 0; lane to 0)',
-    absent_inputs: absent,
-    depends_on_defaults: absent.filter( ( k ) => k !== 'frame_lane_lines' ),
-    statement: absent.filter( ( k ) => k !== 'frame_lane_lines' ).length
-      ? `NOT fully from the file: ${ absent.filter( ( k ) => k !== 'frame_lane_lines' ).join( ' and ' ) } absent, so the code default applied.`
-      : 'Computed from values present in the file.',
-    lane_problem: r.problem,
-    keys_in_budget_not_used_by_this_computation: Object.keys( b ).filter( ( k ) => ! [ 'max_compiled_lines', 'core_reserve_lines', 'frame_lane_lines' ].includes( k ) ),
+    ceiling_tokens: cap.cap,
+    arithmetic: `${ cap.cap } (max_compiled_tokens, ${ cap.source }) less CORE, PERSONALITY and the self-check, charged as ${ cap.basis }; measured per compile`,
+    inputs: [ { key: 'max_compiled_tokens', in_file: Object.prototype.hasOwnProperty.call( b, 'max_compiled_tokens' ), value_in_file: b.max_compiled_tokens ?? null, value_used: cap.cap } ],
+    computed_by: 'src/tools/skill-occupancy.js compileTokenCap (700,000 when absent or not a positive number)',
+    absent_inputs: inFile ? [] : [ 'max_compiled_tokens' ],
+    depends_on_defaults: inFile ? [] : [ 'max_compiled_tokens' ],
+    statement: inFile ? 'Computed from the value present in the file.' : 'NOT from the file: max_compiled_tokens absent, so the code default applied.',
+    line_keys_not_read: lineKeys.filter( ( k ) => Object.prototype.hasOwnProperty.call( b, k ) ),
+    keys_in_budget_not_used_by_this_computation: Object.keys( b ).filter( ( k ) => k !== 'max_compiled_tokens' ),
   };
 }
 
@@ -239,6 +242,7 @@ async function main( argv ) {
   const MF = await import( pathToFileURL( join( ROOT, 'src', 'tools', 'manifest-fragments.js' ) ).href );
   const FILES = await import( pathToFileURL( join( ROOT, 'src', 'tools', 'module-files.js' ) ).href );
   const G = await import( pathToFileURL( join( ROOT, 'scripts', 'mandatory-load-gate.mjs' ) ).href );
+  const OCC = await import( pathToFileURL( join( ROOT, 'src', 'tools', 'skill-occupancy.js' ) ).href );
 
   const avaDir = resolve( arg( '--volume' ) || SM.getModularPaths().avaDir );
   if ( ! existsSync( join( avaDir, 'MANIFEST.json' ) ) ) { console.error( `${ avaDir } has no MANIFEST.json` ); return 2; }
@@ -255,7 +259,7 @@ async function main( argv ) {
   const merged = MF.loadMergedManifest( paths, ( p, fb ) => readJson( p, fb ), { quiet: true } ).manifest;
 
   const r1 = { budget_present: !! budget, values: budget || {}, defined_at: budgetKeyLines( readFileSync( join( avaDir, 'MANIFEST.json' ), 'utf8' ), named ), search_scope: 'src/ of this connector, tests excluded (its runtime code); the gateway is not searched', keys_named_by_the_order_absent: named.filter( ( k ) => ! budget || ! Object.prototype.hasOwnProperty.call( budget, k ) ), read_by: whereKeysAreRead( keys ) };
-  const r2 = specialistPool( budget, SM.resolveLineBudget );
+  const r2 = specialistPool( budget, OCC.compileTokenCap );
   const r15 = mandatoryBySource( avaDir, MF.loadManifestFragments );
   const r12 = {
     before_rule_13_55: measureGuaranteed( avaDir, merged, FILES.resolveModulePath, paths, 'always_load' ),
@@ -267,7 +271,7 @@ async function main( argv ) {
     estimated_tokens: r12.after_rule_13_56.estimated_tokens - r12.before_rule_13_55.estimated_tokens,
     note: 'Both measured on the volume\'s current manifests, so the delta is the rule change alone. The manifest change (--after) moves the router entry, whose bytes are the same file either way.',
   };
-  const gateArgs = { compile: SM.handleSkillCompile, resolveLineBudget: SM.resolveLineBudget, volume: avaDir };
+  const gateArgs = { compile: SM.handleSkillCompile, compileTokenCap: OCC.compileTokenCap, volume: avaDir };
   const r10 = await G.runMandatoryLoadGate( { ...gateArgs, before, after } );
   const controlAfter = { ...after, modules: ( after.modules || [] ).map( ( m ) => ( m && m.id === controlId ? { ...m, mandatory: false } : m ) ) };
   const controlTouched = ( after.modules || [] ).some( ( m ) => m && m.id === controlId );
@@ -285,10 +289,10 @@ async function main( argv ) {
   const text = JSON.stringify( report, null, 1 );
   if ( arg( '--json' ) ) writeFileSync( resolve( arg( '--json' ) ), `${ text }\n` );
   console.log( text );
-  console.log( `\nR2: specialist pool ${ r2.arithmetic }. ${ r2.statement }` );
+  console.log( `\nR2: token ceiling ${ r2.arithmetic }. ${ r2.statement }${ r2.line_keys_not_read.length ? ` Present and not read: ${ r2.line_keys_not_read.join( ', ' ) }.` : '' }` );
   console.log( `R15: mandatory: true in MANIFEST.json ${ r15.by_source[ 'MANIFEST.json' ].mandatory_true }, MANIFEST_APPEND.json ${ r15.by_source[ 'MANIFEST_APPEND.json' ].mandatory_true }.` );
   console.log( `R12: ${ r12.before_rule_13_55.modules } -> ${ r12.after_rule_13_56.modules } modules, ${ r12.before_rule_13_55.aggregate_bytes } -> ${ r12.after_rule_13_56.aggregate_bytes } bytes, ~${ r12.after_rule_13_56.estimated_tokens } est. tokens against ${ r12.after_rule_13_56.token_ceiling } (overage ${ r12.after_rule_13_56.overage_estimated_tokens }).` );
-  console.log( `R10: gate ${ r10.pass ? 'PASS' : 'FAIL' } on the volume budget (${ r10.budget.resolved.specialist_lines } specialist lines); evicted: ${ r10.evicted.length ? r10.evicted.map( ( e ) => `${ e.id } on "${ e.query }"` ).join( '; ' ) : 'none' }; guarantee_unmet: ${ r10.guarantee_unmet.length ? r10.guarantee_unmet.map( ( g ) => g.id ).join( ', ' ) : 'none' }.` );
+  console.log( `R10: gate ${ r10.pass ? 'PASS' : 'FAIL' } on the volume budget (${ r10.budget.resolved.max_compiled_tokens } tokens); evicted: ${ r10.evicted.length ? r10.evicted.map( ( e ) => `${ e.id } on "${ e.query }"` ).join( '; ' ) : 'none' }; guarantee_unmet: ${ r10.guarantee_unmet.length ? r10.guarantee_unmet.map( ( g ) => g.id ).join( ', ' ) : 'none' }.` );
   if ( controlTouched ) console.log( `R11: control ${ report.r11_negative_control.reading }` );
   return 0;
 }

@@ -4,11 +4,16 @@
 //
 // ── What the guard is defending ───────────────────────────────────────────
 //
-// v13.57.0 (WORK-ORDER-2026-12-13-01 R5): the budget charges budgetLines(),
-// which is line_count_measured || line_count || line_count_estimate || 20, and
-// hydrateLineCounts measures every module with a file into line_count_measured.
-// The tests below drive that exported function rather than a local copy of its
-// arithmetic, so they test what the budget charges.
+// CHANGED (13.59.0, WORK-ORDER-2026-12-13-03 R2, R11): the budget is a token
+// ceiling and charges moduleTokenCharge(), which is ceil((chars_measured + 2) x
+// 0.3) for a module whose file hydrateLineCounts measured, and 0 for one it could
+// not measure, because the compile cannot assemble a file it cannot read (such a
+// module is named in budget_fallbacks). No line figure is charged. The tests
+// below drive that exported function rather than a local copy of its arithmetic,
+// so they test what the budget charges.
+//
+// v13.57.0 (WORK-ORDER-2026-12-13-01 R5): the budget charged budgetLines(),
+// line_count_measured || line_count || line_count_estimate || 20.
 //
 // Before v13.57.0 the module-selection budget read `line_count_estimate || line_count || 20`.
 // That default is fine for one unmeasured module and catastrophic when every
@@ -28,7 +33,7 @@ import { mkdtempSync, writeFileSync, mkdirSync, rmSync, chmodSync } from 'node:f
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-import { hydrateLineCounts, budgetLines } from '../tools/skill-modular.js';
+import { hydrateLineCounts, moduleTokenCharge } from '../tools/skill-modular.js';
 
 /**
  * A temporary ava volume with module files on disk.
@@ -52,10 +57,12 @@ function volume( files ) {
 
 /** The budget's own charge (the exported function, not a copy of it). */
 function budgetFor( module ) {
-  return budgetLines( module );
+  return moduleTokenCharge( module );
 }
 
 const BIG = Array.from( { length: 400 }, ( _, i ) => `line ${ i }` ).join( '\n' );
+/** What a file of `text` costs: its characters and the two-character separator, at 0.3 tokens each. */
+const cost = ( text ) => Math.ceil( ( text.length + 2 ) * 0.3 );
 
 // ===========================================================================
 // The acceptance criteria
@@ -74,15 +81,16 @@ test( 'a manifest with no line-count data is sized from the real files', () => {
     { id: 'b', path: 'modules/b.md' },
   ] };
 
-  // Before: both would be budgeted at the default.
-  assert.equal( budgetFor( manifest.modules[ 0 ] ), 20 );
+  // Before: nothing measured, nothing charged.
+  assert.equal( budgetFor( manifest.modules[ 0 ] ), 0 );
 
   const result = hydrateLineCounts( manifest, paths );
 
   assert.equal( result.measured, 2 );
-  assert.equal( budgetFor( manifest.modules[ 0 ] ), 400,
-    'the 400-line module is budgeted at 400, not 20' );
-  assert.equal( budgetFor( manifest.modules[ 1 ] ), 3 );
+  assert.equal( manifest.modules[ 0 ].line_count_measured, 400 );
+  assert.equal( budgetFor( manifest.modules[ 0 ] ), cost( BIG ),
+    'the 400-line module is charged its characters at 0.3 tokens each' );
+  assert.equal( budgetFor( manifest.modules[ 1 ] ), cost( 'one\ntwo\nthree' ) );
 } );
 
 test( 'R5 (v13.57.0): a stated figure is kept, the file is measured, and the measurement is what the budget charges', () => {
@@ -104,20 +112,20 @@ test( 'R5 (v13.57.0): a stated figure is kept, the file is measured, and the mea
   assert.equal( manifest.modules[ 0 ].line_count_estimate, 120,
     'a declared estimate is not overwritten by a measurement' );
   assert.equal( manifest.modules[ 0 ].line_count_measured, 400 );
-  assert.equal( budgetFor( manifest.modules[ 0 ] ), 400,
-    'the budget charges the 400 measured lines, not the 120 estimated' );
+  assert.equal( budgetFor( manifest.modules[ 0 ] ), cost( BIG ),
+    'the budget charges the measured file, not the 120 estimated lines' );
 
-  // b.md does not exist: it is reported, and its stated figure is charged.
+  // b.md does not exist: it is reported, and nothing is charged (it cannot load).
   assert.equal( manifest.modules[ 1 ].line_count, 45 );
   assert.equal( manifest.modules[ 1 ].line_count_measured, undefined );
-  assert.equal( budgetFor( manifest.modules[ 1 ] ), 45 );
+  assert.equal( budgetFor( manifest.modules[ 1 ] ), 0, 'a stated line figure is not a charge' );
   assert.equal( result.unmeasured.length, 1 );
   assert.match( result.unmeasured[ 0 ], /^b \(file missing\)$/ );
 } );
 
 test( 'a module whose file is missing compiles and is reported', () => {
-  // AC 3. The default still applies, so the module stays selectable at a
-  // conservative estimate rather than vanishing from the skill.
+  // AC 3. CHANGED (13.59.0): the module is charged nothing, because the compile
+  // cannot assemble a file that is not there; budget_fallbacks names it.
   const { paths } = volume( {} );
 
   const manifest = { modules: [ { id: 'gone', path: 'modules/gone.md' } ] };
@@ -130,8 +138,8 @@ test( 'a module whose file is missing compiles and is reported', () => {
 
   assert.equal( manifest.modules[ 0 ].line_count_measured, undefined,
     'the module is left untouched, not zeroed' );
-  assert.equal( budgetFor( manifest.modules[ 0 ] ), 20,
-    'so the existing default applies and it remains selectable' );
+  assert.equal( manifest.modules[ 0 ].chars_measured, undefined );
+  assert.equal( budgetFor( manifest.modules[ 0 ] ), 0, 'nothing that cannot load is charged' );
 } );
 
 test( 'a module measured as zero is NOT written as zero', () => {
@@ -147,8 +155,10 @@ test( 'a module measured as zero is NOT written as zero', () => {
   hydrateLineCounts( manifest, paths );
 
   assert.notEqual( manifest.modules[ 0 ].line_count_measured, 0,
-    'an empty module never becomes a free module' );
-  assert.equal( budgetFor( manifest.modules[ 0 ] ), 20 );
+    'an empty module is not recorded as measured' );
+  assert.equal( manifest.modules[ 0 ].chars_measured, undefined );
+  // CHANGED (13.59.0): it is charged nothing, and it concatenates nothing.
+  assert.equal( budgetFor( manifest.modules[ 0 ] ), 0 );
 } );
 
 // ===========================================================================
@@ -171,8 +181,8 @@ test( 'AC 4: dropping the fields from one entry sizes it from its file', () => {
 
   hydrateLineCounts( manifest, paths );
 
-  assert.equal( budgetFor( manifest.modules[ 1 ] ), 400,
-    'the stripped entry is sized from its file, not from 20' );
+  assert.equal( budgetFor( manifest.modules[ 1 ] ), cost( BIG ),
+    'the stripped entry is sized from its file' );
   assert.equal( budgetFor( manifest.modules[ 0 ] ),
                 budgetFor( manifest.modules[ 1 ] ),
     'and agrees with the entry that declared the same size' );
@@ -217,7 +227,7 @@ test( 'an unreadable file is reported, not thrown on', { skip: 0 === process.get
 
     assert.equal( result.unmeasured.length, 1 );
     assert.match( result.unmeasured[ 0 ], /unreadable/ );
-    assert.equal( budgetFor( manifest.modules[ 0 ] ), 20, 'the default still applies' );
+    assert.equal( budgetFor( manifest.modules[ 0 ] ), 0, 'nothing that cannot be read is charged' );
   } finally {
     chmodSync( join( dir, 'modules/locked.md' ), 0o644 );
     rmSync( dir, { recursive: true, force: true } );

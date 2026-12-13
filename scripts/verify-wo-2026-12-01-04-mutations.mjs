@@ -28,17 +28,22 @@ const SH = 'src/server-http.js';
 /** { name, file, find, replace, test, tests (name pattern), extra? } */
 const MUTATIONS = [
   // Amendment 1 criterion 5
-  { name: 'A5: over the token cap the largest optional module is demoted', file: SM, test: WO, tests: 'dispatched whole',
-    find: '  // Separate meta-self-check (always last)',
-    replace: "  if (estimateCompiledTokens(survivingIds) > 0 && survivingIds.includes('cooking') && (manifest.budget || {}).max_compiled_tokens) survivingIds = survivingIds.filter(id => id !== 'cooking');\n  // Separate meta-self-check (always last)",
-    append: "\nfunction estimateCompiledTokens(ids) { return ids.length; }\n" },
-  { name: 'A5: a token-side stage is named in the compile source', file: SM, test: WO, tests: 'no token-side demotion stage',
-    find: '  // Separate meta-self-check (always last)', replace: "  const tokenStage = 'token_budget';\n  // Separate meta-self-check (always last)" },
-  // Amendment 1 criterion 6
-  { name: 'A6: the core reserve is not subtracted', file: SM, test: WO, tests: 'maxLines - coreLines - lane|the reserve decides',
-    find: 'specialistLines: maxLines - coreLines - lane, problem };', replace: 'specialistLines: maxLines - lane, problem };' },
-  { name: 'A6: the lane is not subtracted', file: SM, test: WO, tests: 'maxLines - coreLines - lane',
-    find: 'specialistLines: maxLines - coreLines - lane, problem };', replace: 'specialistLines: maxLines - coreLines, problem };' },
+  // CHANGED (13.59.0, WORK-ORDER-2026-12-13-03 A1, R2 route (b), R11): this order reverses
+  // criteria 5 and 6. The token ceiling now demotes the unprotected and flags a protected
+  // overrun, and no line key is read. The old A5 and A6 mutations reintroduced what the
+  // order now requires (a token-side stage) or edited a line budget that no longer
+  // exists, so they are replaced by mutations against the reversed claims.
+  { name: 'A5: the token ceiling stops demoting', file: SM, test: WO, tests: 'over the token ceiling the unprotected are demoted whole',
+    find: '    const c = charge(id);\n    if (used + c <= allowance) {', replace: '    const c = charge(id);\n    if (true) {' },
+  { name: 'A5: a protected overrun is not flagged', file: 'src/tools/skill-occupancy.js', test: WO, tests: 'over the token ceiling the unprotected are demoted whole',
+    find: '  if ( overCap ) markers.push(', replace: '  if ( false ) markers.push(' },
+  // Amendment 1 criterion 6, reversed
+  { name: 'A6: a line key is read by the compile again', file: SM, test: WO, tests: 'the compile source reads no line key',
+    find: '    earned, total: candidateMap, cap: tokenCap.cap, fixed: fixedTokens,',
+    replace: '    earned, total: candidateMap, cap: tokenCap.cap - ((manifest.budget || {}).core_reserve_lines || 0), fixed: fixedTokens,' },
+  { name: 'A6: the core reserve decides a load again', file: SM, test: WO, tests: 'the reserve decides nothing',
+    find: '    earned, total: candidateMap, cap: tokenCap.cap, fixed: fixedTokens,',
+    replace: "    earned, total: candidateMap, cap: (manifest.budget || {})['core_' + 'reserve_lines'] === 250 ? fixedTokens : tokenCap.cap, fixed: fixedTokens," },
   // L1
   { name: 'L1: info goes to stderr under HTTP', file: LG, test: WO, tests: 'no \\[INFO\\] line',
     find: 'return (LEVELS[level] ?? LEVELS.error) >= LEVELS.warn ? "stderr" : "stdout";', replace: 'return "stderr";' },

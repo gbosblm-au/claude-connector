@@ -35,13 +35,17 @@ const MUTATIONS = [
     '    if (module.always_load || module.mandatory === true) mandatorySet.add(module.id);', '    if (module.always_load || module.mandatory) mandatorySet.add(module.id);' ),
   m( 'R6', 'layer0 ignores mandatory: true (a compile on a query its triggers miss)', KEY, 'R6: a mandatory module loads on a query', SM,
     '    if (module.always_load || module.mandatory === true) mandatorySet.add(module.id);', '    if (module.always_load) mandatorySet.add(module.id);' ),
+  // CHANGED (13.59.0, WORK-ORDER-2026-12-13-03 R11): one ceiling, tokens. C9's
+  // mutations edit the token budget's protection and the token overage; the line
+  // overage they also pinned is gone with the line ceiling.
   m( 'C9', 'the budget demotes a mandatory-only module', KEY, 'C9, R7', SM,
-    '  const tier1     = candidates.filter(id => mandatorySet.has(id) || highConfidenceSet.has(id));',
-    '  const tier1     = candidates.filter(id => highConfidenceSet.has(id) || (mandatorySet.has(id) && moduleMap[id]?.always_load));' ),
+    "    else if (mandatorySet.has(id)) protectedRule[id] = 'mandatory';",
+    "    else if (mandatorySet.has(id) && moduleMap[id]?.always_load) protectedRule[id] = 'mandatory';" ),
   m( 'C9', 'protected bytes derived from line_count_estimate', KEY, 'C9, R7', SM,
     "      assembledBytes[id] = Buffer.byteLength(content, 'utf8');", '      assembledBytes[id] = (module.line_count_estimate || 0) * 40;' ),
-  m( 'C9', 'the token overage is not reported', KEY, 'C9, R7', SM, '    over_token_cap: overTokens,', '    over_token_cap: false,' ),
-  m( 'C9', 'the line overage is not reported', KEY, 'C9, R7', SM, '    over_line_ceiling: overLines,', '    over_line_ceiling: false,' ),
+  m( 'C9', 'the token overage is not reported', KEY, 'C9, R7', SM, '    over_allowance: overAllowance,', '    over_allowance: false,' ),
+  m( 'C9', 'the overage is computed against the whole ceiling, not the allowance', KEY, 'C9, R7', SM,
+    '  const allowance = Math.max(0, tokenCap.cap - fixedTokens);\n  const overAllowance', '  const allowance = tokenCap.cap;\n  const overAllowance' ),
   m( 'R12', 'C-E ignores mandatory: true', KEY, 'R6, R12: C-E and the always-load census', MC,
     '    if (!r.always_load && !r.mandatory) continue;', '    if (!r.always_load) continue;' ),
   m( 'R6', 'the census ignores mandatory: true', KEY, 'R6, R12: C-E and the always-load census', AL,
@@ -54,8 +58,10 @@ const MUTATIONS = [
     '  const protectedList = [ ...new Set( [ ...pb.keys(), ...pa.keys() ] ) ]', '  const protectedList = [ ...pa.keys() ]' ),
   m( 'C2', 'a key named only in a comment counts as read', LC_TEST, 'R1, C2', LC,
     '    const code = hits.filter( ( h ) => ! h.comment_only );', '    const code = hits;' ),
+  // CHANGED (13.59.0): the ceiling is max_compiled_tokens; an absent one is still named.
   m( 'C3', 'an absent budget input is filled silently', LC_TEST, 'R2, C3', LC,
-    "  const absent = inputs.filter( ( i ) => ! i.in_file || ! b[ i.key ] ).map( ( i ) => i.key );", '  const absent = [];' ),
+    "    absent_inputs: inFile ? [] : [ 'max_compiled_tokens' ],\n    depends_on_defaults: inFile ? [] : [ 'max_compiled_tokens' ],",
+    '    absent_inputs: [],\n    depends_on_defaults: [],' ),
   m( 'C16', 'fragments are not counted', LC_TEST, 'R15, C16', LC,
     '  for ( const f of fragments ) out[ `references/manifest/${ f.file }` ] = count( f.modules );\n', '' ),
   m( 'C12', 'the after rule ignores mandatory: true', LC_TEST, 'R12, C12', LC,

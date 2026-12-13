@@ -153,10 +153,13 @@ const MUTATIONS = [
       replace: "      if (!module.always_load) assembly.push(measurePart(id, 'module', '\\n\\n' + content, module.path));" } ] },
   { claim: 'C-OCC-PER-MODULE', name: 'the recompile path omits its occupancy', test: T_OCC, pattern: 'C-OCC-PER-MODULE: the recompile',
     edits: [ { file: SMOD, find: "        occupancy:            buildOccupancy({ parts: deltaAssembly,", replace: "        occupancy_gone:       buildOccupancy({ parts: deltaAssembly," } ] },
-  { claim: 'C-OCC-TRUNCATION-POLICY', name: 'silent truncation at the cap', test: T_OCC, pattern: 'C-OCC-TRUNCATION-POLICY: over the token cap',
+  // CHANGED (13.59.0, WORK-ORDER-2026-12-13-03 R11): the token ceiling now demotes the
+  // unprotected, and the test that pins "returned whole, flagged" is renamed for it.
+  // Both mutations are unchanged; they target the renamed test.
+  { claim: 'C-OCC-TRUNCATION-POLICY', name: 'silent truncation at the cap', test: T_OCC, pattern: 'over the token ceiling the unprotected are demoted whole',
     edits: [ { file: SMOD, find: "          content: result.compiled,\n          target: 'compiled',",
       replace: "          content: occupancy.over_cap ? result.compiled.slice(0, occupancy.cap * 4) : result.compiled,\n          target: 'compiled'," } ] },
-  { claim: 'C-OCC-TRUNCATION-POLICY', name: 'the over-cap marker is dropped', test: T_OCC, pattern: 'C-OCC-TRUNCATION-POLICY: over the token cap',
+  { claim: 'C-OCC-TRUNCATION-POLICY', name: 'the over-cap marker is dropped', test: T_OCC, pattern: 'over the token ceiling the unprotected are demoted whole',
     edits: [ { file: OCC, find: '  if ( overCap ) markers.push(', replace: '  if ( false ) markers.push(' } ] },
   { claim: 'C-OCC-REPORTED', name: 'the occupancy wire shape changes under the gateway (cap_source renamed)', test: T_OCC, pattern: 'buildOccupancy still produces the fixture',
     edits: [ { file: OCC, find: '    cap_source: tokenCap.source,', replace: '    capSource: tokenCap.source,' } ] },

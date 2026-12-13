@@ -47,7 +47,8 @@ const MUTATIONS = [
   { claim: 'C', name: 'over_cap is not part of the criterion', pattern: 'over the token cap fails it',
     edits: [ { file: C8, find: '    pass: 0 === alwaysDemoted.length && 0 === alwaysMissing.length && expectedPresent && false === overCap,',
       replace: '    pass: 0 === alwaysDemoted.length && 0 === alwaysMissing.length && expectedPresent,' } ] },
-  { claim: 'C', name: 'the expected specialist is not required', pattern: 'a small line budget demotes a specialist',
+  // CHANGED (13.59.0, WORK-ORDER-2026-12-13-03 R11): criterion 8's specialist case is on a token budget.
+  { claim: 'C', name: 'the expected specialist is not required', pattern: 'a small token budget demotes a specialist',
     edits: [ { file: C8, find: '    pass: 0 === alwaysDemoted.length && 0 === alwaysMissing.length && expectedPresent && false === overCap,',
       replace: '    pass: 0 === alwaysDemoted.length && 0 === alwaysMissing.length && false === overCap,' } ] },
   { claim: 'C', name: 'an always_load demotion is not part of the criterion', pattern: 'over the token cap fails it',
@@ -56,8 +57,12 @@ const MUTATIONS = [
   // CHANGED (13.56.0): the pin's test now names the 13.56.0 hash; without this the pattern matched no test.
   // CHANGED (13.57.0, WORK-ORDER-2026-12-13-01 R5): and now the 13.57.0 hash, for the same reason.
   // CHANGED (13.58.0, WORK-ORDER-2026-12-13-02 R4): and the 13.58.0 hash.
-  { claim: '14', name: 'skill_compile is edited', pattern: 'carries the 13.58.0 hash',
+  // CHANGED (13.59.0, WORK-ORDER-2026-12-13-03): the pin names 13.59.0's hash for both files, and
+  // skill-occupancy.js is now pinned as changed, so each file has its own mutation.
+  { claim: '14', name: 'skill_compile is edited', pattern: 'carry the 13',
     edits: [ { file: 'src/tools/skill-modular.js', find: 'export function getModularPaths() {', replace: 'export function getModularPaths() { // edited' } ] },
+  { claim: '14', name: 'the occupancy charge is edited', pattern: 'carry the 13',
+    edits: [ { file: 'src/tools/skill-occupancy.js', find: 'export const TOKENS_PER_CHAR = 0.3;', replace: 'export const TOKENS_PER_CHAR = 0.3; // edited' } ] },
 ];
 
 process.exit( verifyMutations( { root: ROOT, mutations: MUTATIONS, defaultTest: TEST, scratchPrefix: 'cn-120203-mut-', only: process.argv[ 2 ] || null } ) );

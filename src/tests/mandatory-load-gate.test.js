@@ -11,6 +11,13 @@
 // MANIFEST.json. The eviction is now produced the only way it still can be,
 // by a change that takes the protection away (the R11 negative control), and
 // the test shows that removing the fixture's budget changes the outcome.
+//
+// CHANGED (13.59.0, WORK-ORDER-2026-12-13-03 R11): the budget is the token
+// ceiling. The fixture's 700 / 250 line budget (450 lines for specialists)
+// becomes max_compiled_tokens 1500: CORE takes 9, and the stubs charge router
+// 125, anchor 559, lexical 252, heavy 125 (1,061 together) and tools-priority
+// 962 (2,023 with it), so the same change evicts the same module. The default
+// is now 700,000 tokens, under which it evicts nothing.
 // ---------------------------------------------------------------------------
 
 import { test } from 'node:test';
@@ -42,16 +49,17 @@ function append( { routerAlways, routerCoLoad, priorityMandatory } ) {
 const BEFORE = append( { routerAlways: false, routerCoLoad: [], priorityMandatory: true } );
 const UNPROTECTED = append( { routerAlways: true, routerCoLoad: [ 'heavy' ], priorityMandatory: false } );
 const PROTECTED = append( { routerAlways: true, routerCoLoad: [ 'heavy' ], priorityMandatory: true } );
-// The fixture's own budget: 700 - 250 = 450 lines for specialists. The code default is 750 - 250 = 500.
-const BUDGETED = { budget: { max_compiled_lines: 700, core_reserve_lines: 250 }, modules: [] };
+// The fixture's own budget: 1,500 tokens, 1,491 after CORE. The code default is 700,000.
+const OCC = await import( '../tools/skill-occupancy.js' );
+const BUDGETED = { budget: { max_compiled_tokens: 1500 }, modules: [] };
 const QUERIES = [ 'fix the python import' ];
-const gate = ( o ) => G.runMandatoryLoadGate( { compile: SM.handleSkillCompile, resolveLineBudget: SM.resolveLineBudget, queries: QUERIES, before: BEFORE, ...o } );
+const gate = ( o ) => G.runMandatoryLoadGate( { compile: SM.handleSkillCompile, compileTokenCap: OCC.compileTokenCap, queries: QUERIES, before: BEFORE, ...o } );
 
 test( 'R11, C13: taking the protection away goes red under the fixture budget, naming the module and the query, and says which budget', async () => {
   const r = await gate( { after: UNPROTECTED, manifest: BUDGETED, manifestOrigin: 'fixture' } );
   assert.equal( r.pass, false );
   assert.deepEqual( r.evicted, [ { id: 'tools-priority', query: 'fix the python import' } ] );
-  assert.deepEqual( [ r.budget.source, r.budget.values, r.budget.resolved.specialist_lines ], [ 'manifest', { max_compiled_lines: 700, core_reserve_lines: 250 }, 450 ] );
+  assert.deepEqual( [ r.budget.source, r.budget.values, r.budget.resolved.max_compiled_tokens ], [ 'manifest', { max_compiled_tokens: 1500 }, 1500 ] );
   assert.equal( r.verdict_describes_production, false );
   assert.deepEqual( r.protection_removed, [ 'tools-priority' ] );
 } );
@@ -67,15 +75,16 @@ test( 'R4, C6: the fixture writes its budget, and removing it changes the outcom
   const withBudget = await gate( { after: UNPROTECTED, manifest: BUDGETED, manifestOrigin: 'fixture' } );
   const withoutBudget = await gate( { after: UNPROTECTED } );
   assert.equal( withBudget.pass, false );
-  assert.equal( withoutBudget.pass, true, 'under the 500-line default the same change evicts nothing' );
-  assert.equal( withoutBudget.budget.resolved.specialist_lines, 500 );
+  assert.equal( withoutBudget.pass, true, 'under the 700,000-token default the same change evicts nothing' );
+  assert.equal( withoutBudget.budget.resolved.max_compiled_tokens, 700000 );
 } );
 
 test( 'R3, C4: a run on the default budget says so, by value, and that the verdict does not describe production', async () => {
   const r = await gate( { after: PROTECTED } );
   assert.equal( r.budget.source, 'stub_default' );
   assert.deepEqual( r.budget.values, {} );
-  assert.deepEqual( r.budget.defaults_applied_for, [ 'max_compiled_lines', 'core_reserve_lines' ] );
+  assert.deepEqual( r.budget.defaults_applied_for, [ 'max_compiled_tokens' ] );
+  assert.deepEqual( r.budget.line_keys_not_read, [] );
   assert.equal( r.budget.describes_production, false );
   assert.equal( r.verdict_describes_production, false );
   assert.equal( r.budget.label, G.DEFAULT_BUDGET_LABEL );

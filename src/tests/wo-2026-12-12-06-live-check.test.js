@@ -16,6 +16,7 @@ import { join } from 'node:path';
 process.env.SELF_MODEL_ENABLED = 'false';
 const LC = await import( '../../scripts/wo-2026-12-12-06-live-check.mjs' );
 const SM = await import( '../tools/skill-modular.js' );
+const OCC = await import( '../tools/skill-occupancy.js' );
 const MF = await import( '../tools/manifest-fragments.js' );
 const FILES = await import( '../tools/module-files.js' );
 
@@ -37,16 +38,18 @@ test( 'R1, C2: a key named only in a comment is not read by code; a real read is
   assert.deepEqual( r.max_compiled_lines.code_hits.map( ( h ) => h.line ), [ 1 ] );
 } );
 
-test( 'R2, C3: the pool is computed with each input named; an absent input is said to be absent, not filled silently', () => {
-  const full = LC.specialistPool( { max_compiled_lines: 9200, core_reserve_lines: 250, specialist_budget_lines: 650 }, SM.resolveLineBudget );
-  assert.equal( full.specialist_lines, 8950 );
-  assert.equal( full.arithmetic, '9200 (max_compiled_lines) - 250 (core_reserve_lines) - 0 (frame_lane_lines) = 8950' );
+test( 'R2, C3: the ceiling is computed with each input named; an absent input is said to be absent, not filled silently', () => {
+  // CHANGED (13.59.0, WORK-ORDER-2026-12-13-03 R11): the token ceiling is the only ceiling; the line keys of
+  // the 9,200-line budget the order quoted are named as present and not read.
+  const full = LC.specialistPool( { max_compiled_lines: 9200, core_reserve_lines: 250, specialist_budget_lines: 650, max_compiled_tokens: 700000 }, OCC.compileTokenCap );
+  assert.equal( full.ceiling_tokens, 700000 );
+  assert.match( full.arithmetic, /^700000 \(max_compiled_tokens, MANIFEST\.json budget\.max_compiled_tokens\) less CORE, PERSONALITY and the self-check/ );
   assert.deepEqual( full.depends_on_defaults, [] );
-  assert.deepEqual( full.keys_in_budget_not_used_by_this_computation, [ 'specialist_budget_lines' ] );
-  const none = LC.specialistPool( {}, SM.resolveLineBudget );
-  assert.equal( none.specialist_lines, 500 );
-  assert.deepEqual( none.depends_on_defaults, [ 'max_compiled_lines', 'core_reserve_lines' ] );
-  assert.match( none.statement, /^NOT fully from the file: max_compiled_lines and core_reserve_lines absent, so the code default applied\.$/ );
+  assert.deepEqual( full.line_keys_not_read, [ 'max_compiled_lines', 'core_reserve_lines', 'specialist_budget_lines' ] );
+  const none = LC.specialistPool( {}, OCC.compileTokenCap );
+  assert.equal( none.ceiling_tokens, 700000 );
+  assert.deepEqual( none.depends_on_defaults, [ 'max_compiled_tokens' ] );
+  assert.match( none.statement, /^NOT from the file: max_compiled_tokens absent, so the code default applied\.$/ );
 } );
 
 function volume() {

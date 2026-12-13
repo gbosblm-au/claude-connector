@@ -1,0 +1,131 @@
+{
+  "version": "13.59.0",
+  "previous": "13.58.0",
+  "work_orders": [
+    "WORK-ORDER-2026-12-13-03",
+    "WORK-ORDER-2026-12-13-03 Amendment 1 (the memory store; supersedes Part E0)",
+    "WORK-ORDER-2026-12-13-03 Amendment 2 (Part F, the seeded protection problem; supersedes Part F)"
+  ],
+  "instruction_quoted": "several issues have arisen with the new deployments. Can you please implement the attached work order changes? ... amendment 2 attached - please build as per this amendment (Brian Le Mon)",
+  "rulings": {
+    "max_compiled_tokens": "700,000",
+    "token_basis": "DeepSeek's published ratio, 0.3 tokens per English character",
+    "memory": "Repoint memory_* to the gateway's Postgres; retire the WordPress client, its ping and the ava_memory_* tools",
+    "demotion_sort": "earned score, then total score"
+  },
+  "companion_release": "Gateway 2.432.0, deployed first: the compile carries tenant_id, user_id and the resolved person name; /memory/stats names the table, rows and fold versions; the occupancy reader carries both token bases.",
+  "changed_files": "See the archive's .list file and DELETED-FILES-v13.59.0.txt (one deletion: src/tools/avaMemorySync.js).",
+  "existing_tests_modified": [
+    {
+      "file": "src/tests/always-load-census.test.js",
+      "change": "the hash pin names 13.59.0's hashes for skill-modular.js and skill-occupancy.js",
+      "why": "both files change in this order"
+    },
+    {
+      "file": "src/tests/compile-occupancy.test.js",
+      "change": "token basis, two truncation tests become three, wire hash; fixture regenerated",
+      "why": "R8, R9, R11"
+    },
+    {
+      "file": "src/tests/frame-lane.test.js",
+      "change": "4 tests become 2 (C-FLANE-NOT-READ, C-FLANE-NO-PROBLEM)",
+      "why": "R2 route (b): the lane's arithmetic is retired with the line ceiling"
+    },
+    {
+      "file": "src/tests/wo-2026-12-01-04-log-and-budget.test.js",
+      "change": "criteria 5 and 6 reversed; 7 tests become 6",
+      "why": "R2, R11 reverse Amendment 1 criteria 5 and 6 of WORK-ORDER-2026-12-01-04"
+    },
+    {
+      "file": "src/tests/profiles-postgres.test.js",
+      "change": "the PROFILES.md fallback and seed tests become 'does not' tests; one derived-persons test added (17 to 18)",
+      "why": "R13, R21"
+    },
+    {
+      "file": "src/tests/mandatory-key.test.js",
+      "change": "C9 on tokens",
+      "why": "R11"
+    },
+    {
+      "file": "src/tests/mandatory-load-gate.test.js",
+      "change": "budget on max_compiled_tokens",
+      "why": "R11"
+    },
+    {
+      "file": "src/tests/module-files.test.js",
+      "change": "D3 regex reads SELF_CHECK_ID",
+      "why": "the self-check id is now a named export"
+    },
+    {
+      "file": "src/tests/skill-budget-guard.test.js",
+      "change": "charges through moduleTokenCharge",
+      "why": "budgetLines removed (R2)"
+    },
+    {
+      "file": "src/tests/wo-2026-12-02-04.test.js",
+      "change": "FULL_13_59_0 expectation; criterion 5 asserts rankForAdmission",
+      "why": "R6"
+    },
+    {
+      "file": "src/tests/wo-2026-12-12-06-live-check.test.js",
+      "change": "specialist pool on the token ceiling",
+      "why": "R11"
+    },
+    {
+      "file": "src/tests/wo-2026-12-13-01-budget.test.js",
+      "change": "R5 and R6 re-based on the token charge",
+      "why": "R2, R11"
+    },
+    {
+      "file": "src/tests/wo-2026-12-13-02.test.js",
+      "change": "R4 re-based on budget_fallbacks in tokens; R6 note",
+      "why": "R2, R11"
+    }
+  ],
+  "full_suite": {
+    "runner": "node /home/claude/tools/cc_suite.mjs <tree> <out.json> (node --test per file)",
+    "before": {
+      "artifact": "13.58.0 as delivered (rel/cc-1358), runs/cc-after-1358.json",
+      "files": 86,
+      "tests": 1489,
+      "pass": 1428,
+      "fail": 44,
+      "skipped": 17
+    },
+    "after": {
+      "artifact": "13.59.0, runs/cc-after-1359.json",
+      "files": 88,
+      "tests": 1515,
+      "pass": 1456,
+      "fail": 42,
+      "skipped": 17
+    },
+    "net_new_failures": 0,
+    "executed_delta": "+26: frame-lane 4 to 2; wo-2026-12-01-04-log-and-budget 7 to 6; compile-occupancy 9 to 10; profiles-postgres 17 to 18; wo-2026-12-13-03 new (21); wo-2026-12-13-03-memory new (6). Every other file unchanged.",
+    "no_longer_failing": "compile-occupancy: 'C-OCC-REPORTED: tokens used against the cap ...' and 'C-OCC-PER-MODULE ...' (with their parent): the wire fixture is regenerated.",
+    "baseline_red_carried": 42
+  },
+  "mutation_runner": {
+    "this_order": "scripts/verify-wo-2026-12-13-03-mutations.mjs: 32/32 red, controls green",
+    "earlier_verifiers": "All 21 scripts/verify-*-mutations.mjs run on 13.58.0 (runs/ver-1358.txt) and 13.59.0 (runs/ver-1359.txt). Identical except: tenax-2026-10-24-02 5/5 to 2/2 (re-targeted); wo-2026-12-02-03 12/12 to 13/13; wo-2026-12-12-04 7/7 to 8/8; wo-2026-12-13-02 19/19 to 18/18; tenax-2026-10-15 27/47 to 28/47 (same 19 non-greens as 13.58.0 less C-OCC-REPORTED); wo-2026-12-13-03 new. wo-2026-12-01-04 9 of 9 both, A5 and A6 re-targeted at the reversed criteria (before re-targeting, 5 of 9 on 13.59.0). wo-2026-12-02-03's C and 14 re-pointed at the renamed tests. tenax-2026-10-15's two C-OCC-TRUNCATION-POLICY mutations re-pointed at the renamed test. module-files 74 of 75 and tenax-2026-10-17-03 0/12 unchanged."
+  },
+  "line_endings": "Every changed file keeps its 13.58.0 line endings (server-http.js, tools-memory/index.js, tools-memory/wp-memory.js, skill-modular.js and skill.js are CRLF).",
+  "acceptance": "WO-2026-12-13-03-REPORT.md, criteria C1 to C27 and C-M1 to C-M5",
+  "findings": [
+    "B1's premise false: only the line budget demoted in 13.58.0.",
+    "R6 falsifier fired: demotion was in candidate order.",
+    "R24 falsifier fired: at most 521 characters are scored.",
+    "Seed 10 as read; protection reads layer 1 own score only, so P1 already describes the code; adjacency is a flat 0.7/0.3; layers 2 to 4 admit at any score.",
+    "DISPATCH_RULES layer1_scoring, layer2_tag_web, layer3_adjacency, layer5_budget, session_type_profiles and mid_session_auto_expansion are read by no code.",
+    "fire_count was never written before 13.59.0.",
+    "With the line ceiling removed and the ceiling at 700,000, tag-web arrivals that 13.58.0 demoted on lines will load: expect more modules per compile, not fewer (R38, for O5)."
+  ],
+  "queued_not_done": [
+    "Volume steps: C1, C5 --apply, the live compile, C-M5 census before and after (docs/DEPLOYMENT-2.432.0.md in the gateway).",
+    "O2, O3 (R28), R40 census, O5, O6.",
+    "modules_loaded lists a missing-file module (pre-existing).",
+    "Concurrent fire_count writes can lose an increment.",
+    "The confidence ladder is not implemented.",
+    "books-cutover codeOf does not handle CRLF (baseline-red)."
+  ]
+}

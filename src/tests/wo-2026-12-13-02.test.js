@@ -23,6 +23,7 @@ const HERE = dirname( fileURLToPath( import.meta.url ) );
 const SCRIPT = join( HERE, '..', '..', 'scripts', 'wo-2026-12-13-02-entry-update.mjs' );
 const GATE_FILE = join( HERE, '..', '..', 'scripts', 'mandatory-load-gate.mjs' );
 const SM = await import( '../tools/skill-modular.js' );
+const OCC = await import( '../tools/skill-occupancy.js' );
 const G = await import( '../../scripts/mandatory-load-gate.mjs' );
 const U = await import( '../../scripts/wo-2026-12-13-02-entry-update.mjs' );
 const sha = ( b ) => createHash( 'sha256' ).update( b ).digest( 'hex' );
@@ -52,39 +53,39 @@ function compileVolume( modules, budget ) {
 }
 const compile = async ( query ) => JSON.parse( ( await SM.handleSkillCompile( { query, module_access_level: 'full' } ) ).content[ 0 ].text );
 
-test( 'R4: a file that cannot be measured is charged its line_count, not its line_count_estimate, and the answer names the fallback', async () => {
-  // Allowance 350 - 250 = 100. ghost has no file; it states line_count 120
-  // and line_count_estimate 30. Charged 120, it does not fit; charged 30, it would.
+// CHANGED (13.59.0, WORK-ORDER-2026-12-13-03 R2 route (b), R11): no line figure
+// is charged. A module whose file cannot be measured is charged nothing,
+// because the compile cannot assemble it; budget_fallbacks still names it, and
+// its stated line_count and line_count_estimate make no difference.
+test( 'R4, re-based: a file that cannot be measured is charged nothing, is not loaded, and the answer names it', async () => {
   compileVolume( {
     garden: { body: '# Garden\nWater deeply.\n', entry: { line_count_estimate: 2, triggers: { keywords: [ 'garden' ] } } },
     ghost:  { body: null, entry: { line_count: 120, line_count_estimate: 30, triggers: { keywords: [ 'ghost' ] } } },
-  }, { max_compiled_lines: 350, core_reserve_lines: 250 } );
+  }, { max_compiled_tokens: 100 } );
   const body = await compile( 'garden ghost' );
-  assert.deepEqual( body.budget_fallbacks, [ { id: 'ghost', basis: 'line_count', charged_lines: 120, why: 'file missing' } ] );
-  assert.deepEqual( body.occupancy.truncation.demoted, [ 'ghost' ], 'charged 120 lines, it does not fit a 100-line allowance' );
-  assert.match( body.budget_fallback_note, /ghost 120 lines from line_count \(file missing\)/ );
+  assert.deepEqual( body.budget_fallbacks, [ { id: 'ghost', charged_tokens: 0, why: 'file missing' } ] );
+  assert.deepEqual( body.occupancy.truncation.demoted, [], 'charged nothing, it is not what the ceiling demotes' );
+  assert.ok( ! body.occupancy.modules.some( ( m ) => m.id === 'ghost' ), 'and nothing of it is assembled: there is no file' );
+  assert.match( body.budget_fallback_note, /ghost \(file missing\)/ );
 } );
 
-test( 'R4 negative control: without line_count the same module falls to line_count_estimate, and the answer says so', async () => {
+test( 'R4 negative control, re-based: without line_count the outcome is the same; no stated figure is a charge', async () => {
   compileVolume( {
     garden: { body: '# Garden\nWater deeply.\n', entry: { line_count_estimate: 2, triggers: { keywords: [ 'garden' ] } } },
     ghost:  { body: null, entry: { line_count_estimate: 30, triggers: { keywords: [ 'ghost' ] } } },
-  }, { max_compiled_lines: 350, core_reserve_lines: 250 } );
+  }, { max_compiled_tokens: 100 } );
   const body = await compile( 'garden ghost' );
-  assert.deepEqual( body.budget_fallbacks, [ { id: 'ghost', basis: 'line_count_estimate', charged_lines: 30, why: 'file missing' } ] );
-  assert.deepEqual( body.occupancy.truncation.demoted, [], 'charged 30 lines, it fits' );
+  assert.deepEqual( body.budget_fallbacks, [ { id: 'ghost', charged_tokens: 0, why: 'file missing' } ] );
+  assert.deepEqual( body.occupancy.truncation.demoted, [] );
 } );
 
-test( 'R4: a measured module is not a fallback, and budgetBasis names each step of the order', async () => {
+test( 'R4: a measured module is not a fallback, and no line-basis function remains', async () => {
   compileVolume( { garden: { body: '# Garden\nWater deeply.\n', entry: { line_count: 99, line_count_estimate: 2, triggers: { keywords: [ 'garden' ] } } } },
-    { max_compiled_lines: 350, core_reserve_lines: 250 } );
+    { max_compiled_tokens: 100 } );
   const body = await compile( 'garden' );
   assert.deepEqual( body.budget_fallbacks, [] );
   assert.equal( body.budget_fallback_note, undefined );
-  assert.equal( SM.budgetBasis( { line_count_measured: 3, line_count: 9, line_count_estimate: 1 } ), 'measured' );
-  assert.equal( SM.budgetBasis( { line_count: 9, line_count_estimate: 1 } ), 'line_count' );
-  assert.equal( SM.budgetBasis( { line_count_estimate: 1 } ), 'line_count_estimate' );
-  assert.equal( SM.budgetBasis( {} ), 'default' );
+  assert.equal( SM.budgetBasis, undefined );
 } );
 
 // ===========================================================================
@@ -101,7 +102,7 @@ test( 'R5: the gate header states the stub-fixture blind spot and that a passing
 
 test( 'R5, R6: a stub run says divergence is not observable and that its figures are the stub subset; a volume run says otherwise', async () => {
   const append = { manifest_append_version: 'f', modules: [ { id: 'm', path: 'modules/x/m.md', mandatory: true, line_count_estimate: 4, triggers: {} } ] };
-  const stub = await G.runMandatoryLoadGate( { compile: SM.handleSkillCompile, resolveLineBudget: SM.resolveLineBudget, before: append, after: append, queries: [ 'hello' ] } );
+  const stub = await G.runMandatoryLoadGate( { compile: SM.handleSkillCompile, compileTokenCap: OCC.compileTokenCap, before: append, after: append, queries: [ 'hello' ] } );
   assert.equal( stub.estimate_divergence_observable, false );
   assert.match( stub.figures_scope, /^a stub volume: only the MANIFEST_APPEND\.json under test/ );
   assert.match( stub.figures_scope, /not the live guaranteed set/ );
@@ -112,18 +113,19 @@ test( 'R5, R6: a stub run says divergence is not observable and that its figures
   writeFileSync( join( root, 'MANIFEST.json' ), JSON.stringify( { budget: {}, modules: [] } ) );
   writeFileSync( join( root, 'DISPATCH_RULES.json' ), JSON.stringify( NO_RULES ) );
   writeFileSync( join( root, 'modules', 'x', 'm.md' ), '# m\n' );
-  const vol = await G.runMandatoryLoadGate( { compile: SM.handleSkillCompile, resolveLineBudget: SM.resolveLineBudget, before: append, after: append, queries: [ 'hello' ], volume: root } );
+  const vol = await G.runMandatoryLoadGate( { compile: SM.handleSkillCompile, compileTokenCap: OCC.compileTokenCap, before: append, after: append, queries: [ 'hello' ], volume: root } );
   assert.equal( vol.estimate_divergence_observable, true );
   assert.match( vol.figures_scope, /^the volume at / );
 } );
 
 test( 'R6: an over-ceiling note states the whole protected set: modules, measured lines, bytes and tokens', async () => {
+  // CHANGED (13.59.0, R11): one ceiling, so one note, against the token allowance.
   const heavy = '# Heavy\n' + Array.from( { length: 120 }, ( _, i ) => `Rule ${ i }.` ).join( '\n' ) + '\n';
   compileVolume( { heavy: { body: heavy, entry: { mandatory: true, line_count_estimate: 1 } } }, { max_compiled_lines: 300, core_reserve_lines: 250, max_compiled_tokens: 10 } );
   const p = ( await compile( 'hello' ) ).protected_set;
-  const whole = `1 modules, ${ p.lines_measured } lines measured in the assembly, ${ p.bytes } bytes, about ${ p.tokens_est } estimated tokens`;
-  assert.ok( p.note.includes( `the protected set (${ whole }; ${ p.lines_budgeted } lines as the budget charges them) exceeds the 50-line` ), p.note );
-  assert.ok( p.note.includes( `the protected set (${ whole }) exceeds the 10-token cap` ), p.note );
+  const whole = `1 modules, ${ p.lines_measured } lines, ${ p.bytes } bytes, ${ p.tokens_charged } tokens charged (${ p.tokens_est } on ceil(chars / 4))`;
+  assert.ok( p.note.includes( `the protected set (${ whole }) exceeds the ${ p.token_ceiling.specialist_allowance_tokens }-token specialist allowance` ), p.note );
+  assert.ok( ! /lines as the budget charges them|-line specialist allowance/.test( p.note ), 'no line ceiling is described' );
 } );
 
 // ===========================================================================

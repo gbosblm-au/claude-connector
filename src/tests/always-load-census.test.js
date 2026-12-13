@@ -147,18 +147,22 @@ describe( 'A5: the floor is the union over what loaded, CORE included, in lines 
 } );
 
 describe( 'criterion 8 restated (item C): the three-part property, per query', () => {
-  test( 'a small line budget demotes a specialist and the criterion still passes; the demotion is reported per module', async () => {
-    // CHANGED (13.57.0, WORK-ORDER-2026-12-13-01 R5): the budget now charges measured lines. The always-load
-    // files here measure 3 + 7 + 3 = 13 lines (their estimates said 2 + 5 + 2), so the old 12-line allowance
-    // (262 - 250) no longer holds even the floor plus garden. 280 gives 30 lines: the floor and garden (3)
-    // fit, cooking (400 measured) does not, which is the property the test is about.
-    volume( { emDashRegistered: true, intentReconciliation: RECORDED, budget: { max_compiled_lines: 280, core_reserve_lines: 250, max_compiled_tokens: 100000 } } );
+  test( 'a small token budget demotes a specialist and the criterion still passes; the demotion is reported per module', async () => {
+    // CHANGED (13.59.0, WORK-ORDER-2026-12-13-03 R11): the budget is the token ceiling. The ceiling is set
+    // from a first compile's own charges: the floor and garden fit, cooking (400 lines) does not, which is
+    // the property the test is about. A line budget no longer demotes anything.
+    volume( { emDashRegistered: true, intentReconciliation: RECORDED, budget: { max_compiled_tokens: 100000 } } );
+    const first = JSON.parse( ( await SM.handleSkillCompile( { query: 'garden and cooking', module_access_level: 'full' } ) ).content[ 0 ].text );
+    const charge = ( id ) => first.occupancy.modules.find( ( m ) => m.id === id ).tokens_charged;
+    const cap = first.occupancy.modules.filter( ( m ) => m.id !== 'cooking' ).reduce( ( n, m ) => n + m.tokens_charged, 0 ) + Math.floor( charge( 'cooking' ) / 2 );
+    volume( { emDashRegistered: true, intentReconciliation: RECORDED, budget: { max_compiled_tokens: cap } } );
     const res = await SM.handleSkillCompile( { query: 'garden and cooking', module_access_level: 'full' } );
     const body = JSON.parse( res.content[ 0 ].text );
     const always = [ 'meta-em-dash', 'meta-self-check', 'meta-trigger' ];
     const ok = C8.judgeCriterion8( { id: 'q1', query: 'garden and cooking', expected: 'garden' }, body, always );
     assert.equal( ok.pass, true, JSON.stringify( ok ) );
     assert.deepEqual( ok.demoted, [ 'cooking' ] );
+    assert.deepEqual( body.demotions.map( ( d ) => d.id ), [ 'cooking' ], 'the demotion is reported per module, with its data' );
     const miss = C8.judgeCriterion8( { id: 'q2', query: 'garden and cooking', expected: 'cooking' }, body, always );
     assert.equal( miss.pass, false );
     assert.equal( miss.expected_present, false );
@@ -196,10 +200,14 @@ describe( 'scope: the compile files are the ones this release says they are', ()
   // CHANGED (13.58.0, WORK-ORDER-2026-12-13-02 R4, R6): skill-modular.js changes again (budget_fallbacks
   // names every charge that did not come from a measured file; the protected-set notes state the whole
   // figure), so the pin names 13.58.0's hash. skill-occupancy.js is untouched and keeps 13.49.0's.
-  test( 'skill-modular.js carries the 13.58.0 hash and skill-occupancy.js the 13.49.0 hash', async () => {
+  // CHANGED (13.59.0, WORK-ORDER-2026-12-13-03 Parts C, D, E, G and Amendment 2 R39): both files change.
+  // skill-modular.js loses the line ceiling, ranks demotion by earned then total score, reads Layer 0 from
+  // the gateway, and records the selection; skill-occupancy.js charges on DeepSeek's 0.3 tokens per
+  // character against the 700,000 ceiling. The pin names 13.59.0's hash for both.
+  test( 'skill-modular.js and skill-occupancy.js carry the 13.59.0 hashes', async () => {
     const { createHash } = await import( 'node:crypto' );
     const sha = ( rel ) => createHash( 'sha256' ).update( readFileSync( new URL( `../tools/${ rel }`, import.meta.url ) ) ).digest( 'hex' );
-    assert.equal( sha( 'skill-modular.js' ), 'b855c964bf792e4d6639000a7038b6507cd7920120d89401deb9e35bebd871f9' );
-    assert.equal( sha( 'skill-occupancy.js' ), 'e099d1d730616f6d189bcf7ef99aef63812a670d04fc77b102d7da4effb39ad3' );
+    assert.equal( sha( 'skill-modular.js' ), '1c4c3be48f6c2eb677b76fe58f7e0422acd521ddb281db50ba3977813f4581ac' );
+    assert.equal( sha( 'skill-occupancy.js' ), '07507f8f8cefa0d762ced93a5f36aafc6da8db032ab293592afedca18677fe66' );
   } );
 } );

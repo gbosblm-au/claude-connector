@@ -1,20 +1,21 @@
 // src/tools-memory/wp-memory.js
-// WordPress MySQL-primary memory handlers.
+// Memory handlers on the gateway's Postgres memory table (v13.59.0; the file
+// keeps its WordPress-era name). Until v13.59.0 an owner connector sent these
+// calls to the WordPress plugin's MySQL store; see the routing note below.
 //
 // Replaces the SQLite-based handlers in memory-write.js, memory-read.js,
 // memory-search.js, memory-delete.js, memory-list.js, and
-// memory-get-session-context.js when AVA_MEMORY_WP_URL + AVA_MEMORY_WP_KEY
+// memory-get-session-context.js when TS_TENANT_GATEWAY_URL + TS_CLIENT_API_KEY
 // are both set.
 //
 // All six memory_* tools keep identical names, input schemas, and response
 // shapes. Claude sees no difference. Only the storage layer changes.
 //
-// Performance note: each tool call makes one HTTP request to the WordPress
-// plugin REST API (~50-200ms). This is acceptable because memory operations
+// Performance note: each tool call makes one HTTP request to the gateway's
+// /memory/* endpoints (from v13.59.0; the WordPress plugin REST API before). This is acceptable because memory operations
 // are session-boundary events, not per-turn calls. The gain — permanent
 // storage independent of Railway uptime — outweighs the latency cost.
 
-import { config } from '../config.js';
 import { log } from '../utils/logger.js';
 import {
   memoryWriteSchema,
@@ -39,53 +40,47 @@ import { resolveMemoryUserId } from '../utils/callContext.js';
 
 // ---------------------------------------------------------------------------
 // v12.0.0: Tenant-aware config and fetch.
-// In tenant mode, memory calls route to the ts-gateway/v1/memory/* endpoints
-// with api_key in the POST body. In owner mode, the original wp-memory path
-// is used with X-Ava-Memory-Key header.
+// v13.59.0 (WORK-ORDER-2026-12-13-03 Amendment 1, M3, M4; Brian, 2026-12-13:
+// "the memory subsystem should be working in postgres memory table. wordpress
+// memory was supposed to have been deprecated months ago"): every memory call
+// goes to the gateway's /memory/* endpoints (routes/memory.js, the Postgres
+// `memory` table, a drop-in for the WordPress plugin's API), whatever
+// TS_CLIENT_MODE says. Until v13.59.0 that was the tenant-mode route only; an
+// owner connector (TS_CLIENT_MODE unset or 'owner') sent every call to the
+// WordPress REST API at AVA_MEMORY_WP_URL with X-Ava-Memory-Key, a store the
+// gateway's recall surface does not read. That route is deleted: nothing here
+// reads AVA_MEMORY_WP_URL or AVA_MEMORY_WP_KEY, and the WordPress store is
+// left as it is (M7).
+// The file keeps its name so every importer and earlier pin resolves.
 // ---------------------------------------------------------------------------
 
-function getClientMode() {
-  return (process.env.TS_CLIENT_MODE || 'owner').toLowerCase();
-}
-
-function getGatewayConfig() {
-  const gatewayUrl = (process.env.TS_TENANT_GATEWAY_URL || '').replace(/\/$/, '');
-  const apiKey     = process.env.TS_CLIENT_API_KEY || '';
-  const tenantId   = process.env.TS_TENANT_ID || '';
+/**
+ * The gateway the memory calls go to.
+ *
+ * @param {object} [env]
+ * @returns {{ gatewayUrl: string, apiKey: string, tenantId: string }}
+ */
+export function getGatewayConfig(env = process.env) {
+  const gatewayUrl = (env.TS_TENANT_GATEWAY_URL || '').replace(/\/$/, '');
+  const apiKey     = env.TS_CLIENT_API_KEY || '';
+  const tenantId   = env.TS_TENANT_ID || '';
   if (!gatewayUrl || !apiKey) {
     throw new ToolError(
       'TENANT_GATEWAY_NOT_CONFIGURED',
-      'TS_TENANT_GATEWAY_URL and TS_CLIENT_API_KEY must both be set for tenant memory access.',
+      'TS_TENANT_GATEWAY_URL and TS_CLIENT_API_KEY must both be set: memory is the gateway\'s Postgres memory table (WordPress memory is retired from 13.59.0).',
       503,
     );
   }
   return { gatewayUrl, apiKey, tenantId };
 }
 
-function getWpConfig() {
-  const wpUrl = (config.avaMemoryWpUrl || '').replace(/\/$/, '');
-  const wpKey = config.avaMemoryWpKey || '';
-  if (!wpUrl || !wpKey) {
-    throw new ToolError(
-      'WP_MEMORY_NOT_CONFIGURED',
-      'AVA_MEMORY_WP_URL and AVA_MEMORY_WP_KEY must both be set in Railway Variables.',
-      503,
-    );
-  }
-  return { wpUrl, wpKey };
-}
-
 /**
- * Unified memory fetch. In tenant mode routes to the gateway memory endpoints.
- * In owner mode uses the existing wp-memory path unchanged.
+ * Unified memory fetch: the gateway's /memory/* endpoints, always.
  *
- * Tenant gateway endpoints expect { api_key, ...payload } in the POST body.
+ * The gateway endpoints expect { api_key, user_id, ...payload } in the POST body.
  * The gateway validates the key, resolves the tenant_id, and namespaces the record.
  */
 async function wpFetch(path, options = {}) {
-  const mode = getClientMode();
-
-  if (mode === 'tenant') {
     const { gatewayUrl, apiKey } = getGatewayConfig();
     // Remap owner memory paths to gateway memory paths
     // e.g. /write -> /memory/write, /read -> /memory/read
@@ -119,7 +114,7 @@ async function wpFetch(path, options = {}) {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
-          'User-Agent':   'claude-connector/12.0.0 (ts-gateway-tenant-memory)',
+          'User-Agent':   'claude-connector (gateway-postgres-memory)',
         },
         body: JSON.stringify(body),
         signal: AbortSignal.timeout(10000),
@@ -147,46 +142,6 @@ async function wpFetch(path, options = {}) {
     }
 
     return res.json();
-  }
-
-  // Owner mode: original behaviour unchanged
-  const { wpUrl, wpKey } = getWpConfig();
-  const url = `${wpUrl}${path}`;
-
-  const headers = {
-    'X-Ava-Memory-Key': wpKey,
-    'Content-Type': 'application/json',
-    'User-Agent': 'claude-connector/12.0.0 (ava-memory-mysql-primary)',
-    ...options.headers,
-  };
-
-  let res;
-  try {
-    res = await fetch(url, { ...options, headers });
-  } catch (netErr) {
-    throw new ToolError(
-      'WP_MEMORY_NETWORK_ERROR',
-      `Cannot reach Ava Memory endpoint at ${wpUrl}: ${netErr.message}`,
-      503,
-    );
-  }
-
-  if (!res.ok) {
-    const body = await res.text().catch(() => '');
-    let detail = body.slice(0, 300);
-    try {
-      const parsed = JSON.parse(body);
-      detail = parsed.message || parsed.error || detail;
-    } catch (_) { /* keep raw text */ }
-
-    throw new ToolError(
-      'WP_MEMORY_API_ERROR',
-      `WordPress Ava Memory API returned ${res.status}: ${detail}`,
-      res.status >= 500 ? 502 : res.status,
-    );
-  }
-
-  return res.json();
 }
 
 /* =========================================================================
@@ -455,9 +410,10 @@ export async function handleWpMemoryGetSessionContext(rawArgs) {
   // nothing the model could see.
   //
   // `tiered` is defaulted to an empty array rather than left undefined so that
-  // a gateway running a pre-tiering build (or the WordPress memory router,
-  // which has not been ported yet) yields a readable empty result instead of
-  // an absent key that a caller would have to guard.
+  // a gateway running a pre-tiering build yields a readable empty result
+  // instead of an absent key that a caller would have to guard. (Until
+  // v13.59.0 the WordPress memory router, which was never ported, was the
+  // other case; this client no longer calls it.)
   return {
     context:             redactDeepForInjection(result.context),
     assembled_at:        result.assembled_at,
@@ -480,6 +436,9 @@ export async function handleWpMemoryGetSessionContext(rawArgs) {
    ========================================================================= */
 
 export async function getWpMemoryHealthSnapshot() {
+  // v13.59.0 (Amendment 1, M5): the store that answers queries, named, with
+  // its visible row count and fold versions (Gateway 2.432.0 /memory/stats
+  // adds both; an older gateway sends categories only, and the line says so).
   try {
     const result = await wpFetch('/stats');
     const byCategory = {};
@@ -489,13 +448,16 @@ export async function getWpMemoryHealthSnapshot() {
       total += byCategory[row.category];
     }
     return {
-      enabled:      true,
-      store:        'mysql-primary',
-      entry_count:  total,
-      by_category:  byCategory,
+      enabled:       true,
+      store:         'gateway-postgres',
+      table:         typeof result.table === 'string' ? result.table : 'memory',
+      entry_count:   Number.isInteger(result.rows) ? result.rows : total,
+      by_category:   byCategory,
+      norm_versions: Array.isArray(result.norm_versions) ? result.norm_versions : null,
+      scope:         typeof result.scope === 'string' ? result.scope : null,
     };
   } catch (err) {
-    log('warn', `[memory:wp] health snapshot failed: ${err.message}`);
-    return { enabled: false, store: 'mysql-primary', error: err.message };
+    log('warn', `[memory] health snapshot failed: ${err.message}`);
+    return { enabled: false, store: 'gateway-postgres', error: err.message };
   }
 }

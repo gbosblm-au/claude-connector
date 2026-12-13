@@ -33,10 +33,15 @@ const MUTATIONS = [
     edits: [ { file: PR, find: "      for (const k of ['missing_sections', 'extra_sections', 'protected_sections']) if (body && Array.isArray(body[k])) postgres[k] = body[k];\n", replace: '' } ] },
   { claim: 'R10', name: 'the refusal code is replaced by a generic error', pattern: 'reports a gateway refusal as it came',
     edits: [ { file: PR, find: "        outcome: (body && (body.outcome || body.error)) || (err.status ? 'error' : 'unreachable'),", replace: "        outcome: err.status ? 'error' : 'unreachable'," } ] },
+  // CHANGED (13.59.0, WORK-ORDER-2026-12-13-03 Part E): a skipped Postgres write is
+  // NOT WRITTEN anywhere (nothing reads PROFILES.md). R11's claim stands on the new
+  // answer: it says why Postgres was skipped, and now also that nothing was written.
   { claim: 'R11', name: 'a skipped Postgres write does not say why', pattern: 'names why Postgres was skipped',
-    edits: [ { file: PR, find: "    postgres = { attempted: false, skipped_reason: `identity_unresolved: no ${missing} for this call` };", replace: '    postgres = { attempted: false };' } ] },
-  { claim: 'R11', name: 'the volume-only answer carries no note', pattern: 'names why Postgres was skipped',
-    edits: [ { file: PR, find: "    ...(postgres.attempted ? {} : {", replace: "    ...(true ? {} : {" } ] },
+    edits: [ { file: PR, find: "    postgres = { attempted: false, skipped_reason: !gatewayConfigured() ? 'gateway_not_configured' : `identity_unresolved: no ${missing} for this call` };", replace: '    postgres = { attempted: false };' } ] },
+  { claim: 'R11', name: 'the refusal carries no note', pattern: 'names why Postgres was skipped',
+    edits: [ { file: PR, find: "      note: `NOT WRITTEN. Postgres was skipped (${postgres.skipped_reason}). The profile is the gateway's Postgres row, and PROFILES.md `", replace: "      note: `Skipped. `" } ] },
+  { claim: 'R11', name: 'a skipped write goes to the volume', pattern: 'names why Postgres was skipped',
+    edits: [ { file: PR, find: "    log('warn', `profile_write_person: Postgres skipped (${postgres.skipped_reason}); nothing written.`);", replace: "    writeFileSync(filePath, profileContent, 'utf8');" } ] },
   { claim: 'R10', name: 'the gateway outcome is not forwarded on success', pattern: 'forwards the gateway outcome on a Postgres no-op',
     edits: [ { file: PR, find: '        outcome: res.outcome || null, discarded: Array.isArray(res.discarded) ? res.discarded : [],', replace: '        discarded: Array.isArray(res.discarded) ? res.discarded : [],' } ] },
 ];

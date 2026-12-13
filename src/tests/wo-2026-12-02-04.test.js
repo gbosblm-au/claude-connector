@@ -66,11 +66,22 @@ const sha16 = ( s ) => createHash( 'sha256' ).update( s ).digest( 'hex' ).slice(
 /** Captured from 13.50.0 on this volume: [ modules_loaded, demoted, sha256(content) first 16 hex ]. */
 const FULL_13_50_0 = {
   'garden': [ [ 'garden', 'meta-trigger', 'soil', 'meta-self-check' ], [], 'f0a25e9ec52dcd2e' ],
-  'garden and cooking': [ [ 'meta-trigger', 'garden', 'soil', 'meta-self-check' ], [ 'cooking' ], '64b544b9f3400485' ],
   'soil compost': [ [ 'soil', 'compost', 'meta-trigger', 'garden', 'ghost-module', 'meta-self-check' ], [], 'c9c79d71d6018590' ],
   'philosophy of mind': [ [ 'mind', 'meta-trigger', 'meta-self-check' ], [], 'ebbd06d7b5dd8392' ],
   'debug this code': [ [ 'review', 'meta-trigger', 'meta-self-check' ], [], 'f6f392d27c2a6947' ],
   '.': [ [ 'meta-trigger', 'meta-self-check' ], [], 'd97c0ec6f3941396' ],
+};
+
+/**
+ * CHANGED (13.59.0, WORK-ORDER-2026-12-13-03 R2 route (b), R11): on 13.50.0 to
+ * 13.58.0 the volume's 400 / 250 line budget demoted cooking for this query
+ * ([ 'meta-trigger', 'garden', 'soil', 'meta-self-check' ], [ 'cooking' ],
+ * 64b544b9f3400485). No line figure is a ceiling now, and the volume's
+ * 100,000-token ceiling holds all of it, so cooking loads, in candidate order.
+ * The other five queries are byte-identical to 13.50.0 still.
+ */
+const FULL_13_59_0_CHANGED = {
+  'garden and cooking': [ [ 'garden', 'cooking', 'meta-trigger', 'soil', 'meta-self-check' ], [], '3ed6752b61cd0cc5' ],
 };
 
 describe( 'D1: standard and restricted compiles no longer throw', () => {
@@ -93,7 +104,7 @@ describe( 'D1: standard and restricted compiles no longer throw', () => {
   } );
 
   test( 'criterion 3: a full compile is byte-identical to 13.50.0 for every query: modules, demotions and the compiled text', async () => {
-    for ( const [ q, [ modules, demoted, sha ] ] of Object.entries( FULL_13_50_0 ) ) {
+    for ( const [ q, [ modules, demoted, sha ] ] of Object.entries( { ...FULL_13_50_0, ...FULL_13_59_0_CHANGED } ) ) {
       const r = await compile( q, 'full' );
       assert.equal( r.isError, false );
       assert.deepEqual( r.body.modules_loaded, modules, `${ q }: modules_loaded` );
@@ -115,11 +126,16 @@ describe( 'D2: demotion_order is not claimed, and no comment describes a sort th
     assert.doesNotMatch( code, /demotion_order|demotionOrder/ );
   } );
 
-  test( 'criterion 5: its comments describe the admission order it implements, not a sort', () => {
+  test( 'criterion 5: its comments describe the order it implements: ranked by own score, then total (R6)', () => {
+    // CHANGED (13.59.0, WORK-ORDER-2026-12-13-03 R6; Brian, 2026-12-13: "Earned,
+    // then total"): there is now a ranking, and it is rankForAdmission's. The
+    // comments must still not claim a sort the code does not perform.
     const fn = layer5();
     assert.doesNotMatch( fn, /sort by score ascending|demote cheapest first|put lower-scored ones first/i );
-    assert.doesNotMatch( fn.replace( /\/\/.*$/gm, '' ), /\.sort\(/, 'and there is still no sort' );
-    assert.match( fn, /admitted in candidate order/ );
+    assert.match( fn.replace( /\/\/.*$/gm, '' ), /rankForAdmission\(rest, earned, total\)/ );
+    assert.doesNotMatch( fn.replace( /\/\/.*$/gm, '' ), /\.sort\(/, 'layer5Budget itself sorts nothing' );
+    assert.deepEqual( SM.rankForAdmission( [ 'tagweb5', 'lex2', 'lex4', 'lex4b' ], { lex2: 2, lex4: 4, lex4b: 4 }, { tagweb5: 5, lex2: 2, lex4: 4, lex4b: 9 } ),
+      [ 'lex4b', 'lex4', 'lex2', 'tagweb5' ], 'own score first, then total, then candidate order; an inherited 5 ranks below an earned 2' );
   } );
 } );
 

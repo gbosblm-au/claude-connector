@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * scripts/mandatory-load-gate.mjs   (claude-connector v13.58.0; first shipped in 13.55.0, WORK-ORDER-2026-12-12-05 R4)
+ * scripts/mandatory-load-gate.mjs   (claude-connector v13.59.0; first shipped in 13.55.0, WORK-ORDER-2026-12-12-05 R4)
  *
  * The standing gate for any change to always_load, mandatory or co_load. It
  * compiles the same queries over two volumes that differ only in
@@ -16,12 +16,14 @@
  *         WORK-ORDER-2026-12-12-06) it does not change the exit code.
  *
  * v13.56.0 (WORK-ORDER-2026-12-12-06 R3, R10): every report says which budget
- * the verdict was computed on, by value.
+ * the verdict was computed on, by value. v13.59.0 (WORK-ORDER-2026-12-13-03
+ * R11): the budget is the token ceiling, the only ceiling the compile
+ * enforces (skill-occupancy.js compileTokenCap); line keys present in the
+ * budget are listed as present and not read.
  *   stub, no --manifest   MANIFEST.json is { budget: {}, modules: [] }, so the
- *                         code defaults apply (resolveLineBudget: 750 lines,
- *                         250 core reserve). The report carries
- *                         budget.describes_production: false and a label
- *                         saying the verdict does not describe production.
+ *                         code default applies (700,000 tokens). The report
+ *                         carries budget.describes_production: false and a
+ *                         label saying the verdict does not describe production.
  *   stub, --manifest M    M's budget object, every key and value as read.
  *   --volume DIR          A copy of the real ava directory DIR (its
  *                         MANIFEST.json, DISPATCH_RULES.json, fragments and
@@ -36,11 +38,12 @@
  * queries.json: [ "query text", ... ]; the default set is DEFAULT_QUERIES.
  * Exit 0 when no protected module is evicted, 1 when any is, 2 on bad input.
  *
- * WHAT A STUB RUN CANNOT SEE (v13.58.0, WORK-ORDER-2026-12-13-02 R5). From
- * v13.57.0 the budget charges each module's measured line count, so stub mode
- * writes every stub module with as many lines as its entry states
- * (stubBody). That keeps the budget exercised, and it also means that in a
- * stub fixture the measured lines EQUAL line_count_estimate by construction.
+ * WHAT A STUB RUN CANNOT SEE (v13.58.0, WORK-ORDER-2026-12-13-02 R5). The
+ * budget charges each module's measured file (from v13.59.0 its characters,
+ * as tokens), so stub mode writes every stub module with as many lines as its
+ * entry states (stubBody). That keeps the budget exercised, and it also means
+ * that in a stub fixture the file's size follows line_count_estimate by
+ * construction.
  * A stub run therefore cannot detect divergence between a module's
  * line_count_estimate and its real file: there is none to find in the
  * fixture. That divergence is observable only in --volume mode, against the
@@ -82,20 +85,22 @@ export const DEFAULT_BUDGET_LABEL = 'DEFAULT BUDGET: no MANIFEST.json budget was
  * The budget a run compiles against, reported by value (R3).
  * @param {'stub_default'|'manifest'|'volume'} source
  * @param {object|null} budgetObj  The MANIFEST.json budget object as read, or null.
- * @param {Function} resolveLineBudget  skill-modular.js resolveLineBudget.
+ * @param {Function} compileTokenCap  skill-occupancy.js compileTokenCap.
  * @param {string|null} origin  The file the budget came from.
  */
-export function describeBudget( source, budgetObj, resolveLineBudget, origin = null ) {
+export function describeBudget( source, budgetObj, compileTokenCap, origin = null ) {
   const values = budgetObj && typeof budgetObj === 'object' ? { ...budgetObj } : {};
-  const r = resolveLineBudget( values );
-  const absent = [ 'max_compiled_lines', 'core_reserve_lines' ].filter( ( k ) => ! values[ k ] );
+  const cap = compileTokenCap( { budget: values } );
+  const absent = [ 'max_compiled_tokens' ].filter( ( k ) => ! values[ k ] );
+  const notRead = [ 'max_compiled_lines', 'core_reserve_lines', 'frame_lane_lines', 'specialist_budget_lines', 'demotion_order' ].filter( ( k ) => k in values );
   const production = source === 'volume';
   return {
     source,
     origin,
     values,
     keys: Object.keys( values ).sort(),
-    resolved: { max_lines: r.maxLines, core_reserve_lines: r.coreLines, frame_lane_lines: r.frameLaneLines, specialist_lines: r.specialistLines, problem: r.problem },
+    resolved: { max_compiled_tokens: cap.cap, source: cap.source, basis: cap.basis },
+    line_keys_not_read: notRead,
     defaults_applied_for: absent,
     describes_production: production,
     label: source === 'stub_default'
@@ -240,16 +245,16 @@ function readJsonOr( path, fallback ) {
  * The gate: compile before and after, judge, report.
  * @returns {Promise<object>} The report; report.pass is the verdict.
  */
-export async function runMandatoryLoadGate( { compile, resolveLineBudget, before, after, manifest = null, dispatch = null, volume = null, queries = DEFAULT_QUERIES, manifestOrigin = null } ) {
+export async function runMandatoryLoadGate( { compile, compileTokenCap, before, after, manifest = null, dispatch = null, volume = null, queries = DEFAULT_QUERIES, manifestOrigin = null } ) {
   let budget;
   let baseManifest = manifest;
   if ( volume ) {
     baseManifest = readJsonOr( join( volume, 'MANIFEST.json' ), { modules: [] } );
-    budget = describeBudget( 'volume', baseManifest.budget || null, resolveLineBudget, join( volume, 'MANIFEST.json' ) );
+    budget = describeBudget( 'volume', baseManifest.budget || null, compileTokenCap, join( volume, 'MANIFEST.json' ) );
   } else if ( manifest ) {
-    budget = describeBudget( 'manifest', manifest.budget || null, resolveLineBudget, manifestOrigin || 'the supplied MANIFEST.json' );
+    budget = describeBudget( 'manifest', manifest.budget || null, compileTokenCap, manifestOrigin || 'the supplied MANIFEST.json' );
   } else {
-    budget = describeBudget( 'stub_default', null, resolveLineBudget );
+    budget = describeBudget( 'stub_default', null, compileTokenCap );
   }
   const b = await compileQueries( { compile, append: before, manifest, dispatch, volume, queries } );
   const a = await compileQueries( { compile, append: after, manifest, dispatch, volume, queries } );
@@ -300,9 +305,10 @@ async function main( argv ) {
   process.env.SELF_MODEL_ENABLED = process.env.SELF_MODEL_ENABLED || 'false';
   process.env.WP_SKILL_URL = '';
   const SM = await import( pathToFileURL( join( ROOT, 'src', 'tools', 'skill-modular.js' ) ).href );
+  const OCC = await import( pathToFileURL( join( ROOT, 'src', 'tools', 'skill-occupancy.js' ) ).href );
   const report = await runMandatoryLoadGate( {
     compile: SM.handleSkillCompile,
-    resolveLineBudget: SM.resolveLineBudget,
+    compileTokenCap: OCC.compileTokenCap,
     before: read( beforePath ),
     after: read( afterPath ),
     volume: volume ? resolve( volume ) : null,
@@ -315,7 +321,7 @@ async function main( argv ) {
   if ( arg( '--json' ) ) writeFileSync( resolve( arg( '--json' ) ), `${ text }\n` );
   console.log( text );
   const r = report.budget.resolved;
-  console.log( `\nBUDGET: ${ report.budget.source } (max_compiled_lines ${ r.max_lines }, core_reserve_lines ${ r.core_reserve_lines }, specialist allowance ${ r.specialist_lines }).`
+  console.log( `\nBUDGET: ${ report.budget.source } (max_compiled_tokens ${ r.max_compiled_tokens } from ${ r.source }, charged as ${ r.basis }${ report.budget.line_keys_not_read.length ? `; present and not read: ${ report.budget.line_keys_not_read.join( ', ' ) }` : '' }).`
     + ( report.budget.describes_production ? '' : ` ${ report.budget.label }` ) );
   console.log( report.pass
     ? `PASS: no protected module was evicted (${ report.protected_modules.length } checked over ${ report.queries.length } queries).`

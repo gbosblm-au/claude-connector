@@ -27,20 +27,20 @@ const UP = 'scripts/wo-2026-12-13-02-entry-update.mjs';
 const m = ( claim, name, pattern, file, find, replace ) => ( { claim, name, test: T, pattern, edits: [ { file, find, replace } ] } );
 
 const MUTATIONS = [
-  // R4
-  m( 'R4', 'the estimate is tried before line_count', 'is charged its line_count, not its line_count_estimate', SM,
-    '  return module?.line_count_measured || module?.line_count || module?.line_count_estimate || 20;',
-    '  return module?.line_count_measured || module?.line_count_estimate || module?.line_count || 20;' ),
-  m( 'R4', 'no fallback is reported', 'is charged its line_count, not its line_count_estimate', SM,
-    "    if (basis === 'measured') continue;", '    continue;' ),
-  m( 'R4', 'the fallback is named only in the log (no note in the answer)', 'is charged its line_count, not its line_count_estimate', SM,
+  // R4. CHANGED (13.59.0, WORK-ORDER-2026-12-13-03 R2 route (b), R11): a file that
+  // cannot be measured is charged nothing and named; no stated line figure is a
+  // charge, so the line_count-before-estimate order has no code to pin. The rest of
+  // R4 (named in the answer, with why) is pinned on the token basis.
+  m( 'R4', 'a stated line figure is charged for a missing file', 'a file that cannot be measured is charged nothing', SM,
+    '  return Number.isFinite(chars) && chars > 0 ? chargeTokens(chars + 2) : 0;', '  return Number.isFinite(chars) && chars > 0 ? chargeTokens(chars + 2) : (module?.line_count || 0) * 40;' ),
+  m( 'R4', 'no fallback is reported', 'a file that cannot be measured is charged nothing', SM,
+    '    if (moduleTokenCharge(m) > 0) continue;', '    continue;' ),
+  m( 'R4', 'the fallback is named only in the log (no note in the answer)', 'a file that cannot be measured is charged nothing', SM,
     '          ...(result.budget_fallbacks.length ? { budget_fallback_note:', '          ...(false ? { budget_fallback_note:' ),
-  m( 'R4', 'the reason the file was not measured is lost', 'is charged its line_count, not its line_count_estimate', SM,
-    "      why: whyOf.get(id) || (m && m.path ? 'not measured' : 'no path in the registration') });", "      why: 'not measured' });" ),
-  m( 'R4', 'the basis skips line_count (negative control distinguishes)', 'is charged its line_count, not its line_count_estimate', SM,
-    "  if (module?.line_count) return 'line_count';\n", '' ),
+  m( 'R4', 'the reason the file was not measured is lost', 'a file that cannot be measured is charged nothing', SM,
+    "      why: whyOf.get(id) || (m && m.path ? 'not measured' : (m ? 'no path in the registration' : 'not registered in the merged manifest')) });", "      why: 'not measured' });" ),
   m( 'R4', 'a measured module is reported as a fallback', 'a measured module is not a fallback', SM,
-    "  if (module?.line_count_measured) return 'measured';\n", '' ),
+    '    if (moduleTokenCharge(m) > 0) continue;', '    if (false) continue;' ),
   // R5, R6: the gate
   m( 'R5', 'the header no longer says a passing stub run is not evidence', 'the gate header states the stub-fixture blind spot', GATE,
     ' * real files. A passing stub run is not evidence about estimate-versus-measure', ' * real files. A passing stub run is evidence about estimate-versus-measure' ),
@@ -50,8 +50,8 @@ const MUTATIONS = [
     "        + 'Its protected-set figures are that subset, not the live guaranteed set, and a pass says nothing about line_count_estimate against the real files (only --volume can).',",
     "        + 'Figures as measured.'," ),
   m( 'R6', 'the over-ceiling note drops the bytes and tokens', 'an over-ceiling note states the whole protected set', SM,
-    '  const whole = `${ids.length} modules, ${linesMeasured} lines measured in the assembly, ${bytes} bytes, about ${tokens} estimated tokens`;',
-    '  const whole = `${ids.length} modules, ${linesMeasured} lines measured in the assembly`;' ),
+    '  const whole = `${ids.length} modules, ${linesMeasured} lines, ${bytes} bytes, ${tokensCharged} tokens charged (${tokensQuarter} on ceil(chars / 4))`;',
+    '  const whole = `${ids.length} modules, ${linesMeasured} lines`;' ),
   // R1 to R3, Part G: the entry
   m( 'C1', 'the count is written from expectation', 'C1 to C5', UP, '  e.line_count_estimate = body.lines;', '  e.line_count_estimate = 54;' ),
   m( 'C2', 'the summary keeps the old clause', 'C1 to C5', UP, '  e.summary = e.summary.replace( OLD_CLAUSE, NEW_CLAUSE );', '' ),

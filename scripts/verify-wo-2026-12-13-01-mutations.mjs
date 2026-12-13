@@ -38,23 +38,25 @@ const m = ( claim, name, test, pattern, file, find, replace ) => ( { claim, name
 
 const MUTATIONS = [
   // R5 / R6: the order of the charge, and each of the three charges in turn.
-  m( 'R5', 'budgetLines tries the estimate first again', BUDGET_TEST, 'R5 order', SM,
-    '  return module?.line_count_measured || module?.line_count || module?.line_count_estimate || 20;',
-    '  return module?.line_count_estimate || module?.line_count_measured || module?.line_count || 20;' ),
-  m( 'R6', 'the first charge (the candidate total) reads the estimate', BUDGET_TEST, 'R6: a module whose estimate fits', SM,
-    '    totalEstimate += budgetLines(module);', '    totalEstimate += module?.line_count_estimate || budgetLines(module);' ),
-  m( 'R6', 'the second charge (the protected running total) reads the estimate', BUDGET_TEST, 'R6, protected share', SM,
-    '    currentTotal += budgetLines(module);', '    currentTotal += module?.line_count_estimate || budgetLines(module);' ),
-  m( 'R6', 'the third charge (each demotable module) reads the estimate', BUDGET_TEST, 'R6: a module whose estimate fits', SM,
-    '    const lineEst = budgetLines(module);', '    const lineEst = module?.line_count_estimate || budgetLines(module);' ),
+  // CHANGED (13.59.0, WORK-ORDER-2026-12-13-03 R2 route (b), R11): the budget charges the
+  // measured file in tokens (moduleTokenCharge); R5 and R6's claim, the file and not the
+  // estimate, is pinned on that charge and on each place it is taken.
+  m( 'R5', 'the charge reads the estimate', BUDGET_TEST, 'R5 order', SM,
+    "  const chars = Number(module?.chars_measured);", "  const chars = Number(module?.line_count_estimate || module?.chars_measured);" ),
+  m( 'R6', 'the candidate total reads the estimate', BUDGET_TEST, 'R6: a module whose estimate fits', SM,
+    '  const totalCharge = candidates.reduce((n, id) => n + charge(id), 0);', '  const totalCharge = candidates.reduce((n, id) => n + (moduleMap[id]?.line_count_estimate || 0), 0);' ),
+  m( 'R6', 'the protected running total reads the estimate', BUDGET_TEST, 'R6, protected share', SM,
+    '  let used = [...tier1, ...tier2].reduce((n, id) => n + charge(id), 0);', '  let used = [...tier1, ...tier2].reduce((n, id) => n + (moduleMap[id]?.line_count_estimate || 0), 0);' ),
+  m( 'R6', 'each demotable module is charged its estimate', BUDGET_TEST, 'R6: a module whose estimate fits', SM,
+    '    const c = charge(id);\n    if (used + c <= allowance) {', '    const c = moduleMap[id]?.line_count_estimate || 0;\n    if (used + c <= allowance) {' ),
   m( 'R5', 'the fill skips entries that state an estimate, as before', BUDGET_TEST, 'R6: a module whose estimate fits', SM,
     '    if (!m || !m.path) continue;\n\n    const modulePath = paths.avaDir + m.path;',
     '    if (!m || m.line_count_estimate || m.line_count || !m.path) continue;\n\n    const modulePath = paths.avaDir + m.path;' ),
   m( 'R5', 'the fill writes the measurement nowhere the guard test reads', GUARD_TEST, 'a stated figure is kept, the file is measured', SM,
     '          m.line_count_measured = count;', '          m.line_count_measured_unused = count;' ),
-  m( 'R5', 'the protected-set report charges the estimate', KEY_TEST, 'C9, R7', SM,
-    '  const linesBudgeted = ids.reduce((n, id) => n + budgetLines(moduleMap[id]), 0);',
-    '  const linesBudgeted = ids.reduce((n, id) => n + (moduleMap[id]?.line_count_estimate || budgetLines(moduleMap[id])), 0);' ),
+  m( 'R5', 'the protected-set report measures lines from the estimate', KEY_TEST, 'C9, R7', SM,
+    '  const linesMeasured = parts.reduce((n, p) => n + p.lines, 0);\n  const allowance',
+    '  const linesMeasured = ids.reduce((n, id) => n + (moduleMap[id]?.line_count_estimate || 0), 0);\n  const allowance' ),
   // R7: the population is in the sentence, and the lines are the files'.
   m( 'R7', 'C-E drops the mandatory-only count from its sentence', BUDGET_TEST, 'R7: C-E states', MC,
     '${guaranteedBy.mandatory_only} mandatory: true only, ', '' ),

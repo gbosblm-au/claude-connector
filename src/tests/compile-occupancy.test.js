@@ -39,6 +39,13 @@ const SELF = 'modules/meta/self-check.md';
 let vol = null;
 afterEach( () => { if ( vol ) vol.cleanup(); vol = null; } );
 
+// CHANGED (13.59.0, WORK-ORDER-2026-12-13-03 Parts C, D, G): the token ceiling
+// is the only ceiling and it is enforced. tokens_used is charged on DeepSeek's
+// ratio, ceil(chars x 0.3) (charged), and tokens_quarter keeps ceil(chars / 4)
+// (tokensOf); the self-check is measured; the default ceiling is 700,000; a
+// line figure demotes nothing; the aggregate demotion marker carries no ids.
+const charged = ( text ) => Math.ceil( text.length * 0.3 );
+
 describe( 'H-7 compile occupancy', () => {
   test( 'C-OCC-REPORTED: tokens used against the cap, method named, and the total includes the always_load member', async () => {
     vol = buildCompileVolume();
@@ -48,18 +55,26 @@ describe( 'H-7 compile occupancy', () => {
     const o = r.occupancy;
     assert.equal( o.path, 'compile' );
     assert.equal( o.cap, OCC.COMPILE_TOKEN_CAP_DEFAULT );
+    assert.equal( o.cap, 700000 );
     assert.match( o.cap_source, /^default/ );
+    assert.equal( o.cap_arithmetic, OCC.COMPILE_TOKEN_CAP_ARITHMETIC );
     assert.equal( o.method, OCC.OCCUPANCY_METHOD );
     assert.match( o.method, /assembly_estimate/ );
-    // Independently: the sum of what was concatenated, part by part.
-    const want = tokensOf( FILES[ 'CORE.md' ] ) + tokensOf( '\n\n' + FILES[ 'PERSONALITY.md' ].trim() )
-      + tokensOf( '\n\n' + FILES[ ALWAYS ] ) + tokensOf( '\n\n' + FILES[ GARDEN ] ) + tokensOf( '\n\n' + FILES[ SELF ] );
+    assert.equal( o.basis, OCC.TOKEN_ESTIMATOR );
+    // Independently: the sum of what was concatenated, part by part, on both bases.
+    const texts = [ FILES[ 'CORE.md' ], '\n\n' + FILES[ 'PERSONALITY.md' ].trim(), '\n\n' + FILES[ ALWAYS ], '\n\n' + FILES[ GARDEN ], '\n\n' + FILES[ SELF ] ];
+    const want = texts.reduce( ( n, t ) => n + charged( t ), 0 );
+    const wantQuarter = texts.reduce( ( n, t ) => n + tokensOf( t ), 0 );
     assert.equal( o.tokens_used, want );
+    assert.equal( o.tokens_quarter, wantQuarter );
     const always = o.modules.find( ( m ) => m.id === 'always-meta' );
     assert.ok( always, 'the always_load member is a measured part' );
     assert.equal( always.tokens_est, tokensOf( '\n\n' + FILES[ ALWAYS ] ) );
+    assert.equal( always.tokens_charged, charged( '\n\n' + FILES[ ALWAYS ] ) );
     assert.equal( o.pct_of_cap, Math.round( ( want / o.cap ) * 1000 ) / 10 );
+    assert.equal( o.pct_of_cap_quarter, Math.round( ( wantQuarter / o.cap ) * 1000 ) / 10 );
     assert.equal( o.over_cap, false );
+    assert.deepEqual( o.line_budget, { enforced: false, lines_returned: r.line_count } );
   } );
 
   test( 'C-OCC-REPORTED: a manifest cap is honoured and its source named', async () => {
@@ -90,7 +105,8 @@ describe( 'H-7 compile occupancy', () => {
     assert.deepEqual( r.new_modules, [ 'cooking' ] );
     assert.equal( r.occupancy.path, 'recompile' );
     assert.deepEqual( r.occupancy.modules.map( ( m ) => [ m.id, m.chars ] ), [ [ 'cooking', ( '\n\n' + FILES[ COOKING ] ).length ] ] );
-    assert.equal( r.occupancy.tokens_used, tokensOf( r.content ) );
+    assert.equal( r.occupancy.tokens_used, charged( r.content ) );
+    assert.equal( r.occupancy.tokens_quarter, tokensOf( r.content ) );
     const none = body( await SM.handleSkillRecompile( { new_query: 'cooking', current_modules: [ 'always-meta', 'cooking', 'meta-self-check' ] } ) );
     assert.deepEqual( none.new_modules, [] );
     assert.equal( none.occupancy.path, 'recompile' );
@@ -98,34 +114,60 @@ describe( 'H-7 compile occupancy', () => {
     assert.equal( none.occupancy.method, OCC.OCCUPANCY_METHOD );
   } );
 
-  test( 'C-OCC-TRUNCATION-POLICY: over the token cap the body is returned whole and the overrun is flagged with a marker', async () => {
+  test( 'C-OCC-TRUNCATION-POLICY: over the token ceiling the unprotected are demoted whole; the protected set over it is returned whole and flagged', async () => {
+    // CHANGED (13.59.0, R11): before, nothing was demoted for tokens and every
+    // selected module was returned over the cap. Now the ceiling demotes the
+    // unprotected; CORE, PERSONALITY, the self-check and the always_load member
+    // alone still exceed a 10-token ceiling, and are returned whole and flagged.
     vol = buildCompileVolume( { max_compiled_tokens: 10 } );
     const r = body( await SM.handleSkillCompile( { query: 'garden and cooking' } ) );
-    assert.deepEqual( [ ...r.modules_loaded ].sort(), [ 'always-meta', 'cooking', 'garden', 'meta-self-check' ] );
+    assert.deepEqual( [ ...r.modules_loaded ].sort(), [ 'always-meta', 'meta-self-check' ] );
     assert.equal( r.content, expectedBody( r.modules_loaded ), 'not one character cut' );
     const t = r.occupancy;
     assert.equal( t.over_cap, true );
     assert.equal( t.truncation.text_truncated, false );
     assert.equal( t.truncation.policy, OCC.TRUNCATION_POLICY );
-    assert.ok( t.truncation.markers.some( ( m ) => /exceeds the 10-token cap/.test( m ) && /returned whole, not truncated/.test( m ) ) );
+    assert.deepEqual( [ ...t.truncation.demoted ].sort(), [ 'cooking', 'garden' ] );
+    assert.ok( t.truncation.markers.some( ( m ) => /exceeds the 10-token ceiling/.test( m ) && /returned whole, not truncated/.test( m ) ) );
   } );
 
-  test( 'C-OCC-TRUNCATION-POLICY: over the line budget a whole module is demoted and named; nothing is cut part-way', async () => {
+  test( 'C-OCC-TRUNCATION-POLICY: a line figure is not a ceiling: a 300-line budget demotes nothing', async () => {
+    // CHANGED (13.59.0, R2 route (b), R11): this budget demoted cooking until
+    // 13.58.0. max_compiled_lines and core_reserve_lines are no longer read.
     vol = buildCompileVolume( { max_compiled_lines: 300, core_reserve_lines: 250 } );
+    const r = body( await SM.handleSkillCompile( { query: 'garden and cooking' } ) );
+    assert.deepEqual( [ ...r.modules_loaded ].sort(), [ 'always-meta', 'cooking', 'garden', 'meta-self-check' ] );
+    assert.equal( r.content, expectedBody( r.modules_loaded ) );
+    assert.deepEqual( r.occupancy.truncation.demoted, [] );
+    assert.deepEqual( r.occupancy.line_budget, { enforced: false, lines_returned: r.line_count } );
+  } );
+
+  test( 'C-OCC-TRUNCATION-POLICY: over the specialists\' allowance a whole module is demoted; the marker names the ceiling and both bases and no ids (R4, R35)', async () => {
+    vol = buildCompileVolume();
+    const full = body( await SM.handleSkillCompile( { query: 'garden and cooking' } ) );
+    const part = ( id ) => full.occupancy.modules.find( ( m ) => m.id === id ).tokens_charged;
+    const cap = part( 'CORE' ) + part( 'PERSONALITY' ) + part( 'meta-self-check' ) + part( 'always-meta' ) + part( 'garden' ) + 5;
+    vol.cleanup();
+    vol = buildCompileVolume( { max_compiled_tokens: cap } );
     const r = body( await SM.handleSkillCompile( { query: 'garden and cooking' } ) );
     assert.deepEqual( [ ...r.modules_loaded ].sort(), [ 'always-meta', 'garden', 'meta-self-check' ] );
     assert.equal( r.content, expectedBody( r.modules_loaded ), 'cooking is absent whole, the rest present whole' );
     assert.ok( ! r.content.includes( 'Step 0: taste' ), 'no fragment of the demoted module' );
     const t = r.occupancy.truncation;
     assert.deepEqual( t.demoted, [ 'cooking' ] );
-    assert.ok( t.markers.some( ( m ) => /demoted by the line budget \(300 lines\): cooking/.test( m ) ) );
-    assert.deepEqual( r.occupancy.line_budget, { max_lines: 300, core_reserve_lines: 250, lines_returned: r.line_count } );
+    const marker = t.markers.find( ( m ) => /demoted by the token ceiling/.test( m ) );
+    assert.ok( marker, 'the aggregate line names the ceiling' );
+    assert.match( marker, /^\[compile\] 1 module\(s\) demoted by the token ceiling: \d+ of \d+ tokens charged \([\d.]+%\) on DeepSeek's ratio, \d+ on ceil\(chars \/ 4\)/ );
+    assert.ok( ! marker.includes( 'cooking' ), 'R35: the ids are on the per-module lines, not the aggregate' );
+    assert.equal( r.occupancy.over_cap, false );
+    // R36: the demotion's reason in data.
+    assert.deepEqual( r.demotions.map( ( d ) => [ d.id, d.ceiling, d.score_earned, d.score_total, d.charge_tokens ] ), [ [ 'cooking', 'tokens', 2, 2, part( 'cooking' ) ] ] );
   } );
 
   test( 'C-OCC-TRUNCATION-POLICY: the policy is written next to the cap at source', () => {
     const src = readFileSync( join( HERE, '..', 'tools', 'skill-occupancy.js' ), 'utf8' );
     const capAt = src.indexOf( 'export const COMPILE_TOKEN_CAP_DEFAULT' );
-    const policyAt = src.indexOf( 'TRUNCATION POLICY (written next to the cap' );
+    const policyAt = src.indexOf( 'TRUNCATION POLICY (written next to the ceiling' );
     assert.ok( capAt > 0 && policyAt > 0 && capAt - policyAt < 2000, 'the policy block sits directly above the cap constant' );
   } );
 } );
@@ -139,7 +181,8 @@ describe( 'H-7 compile occupancy', () => {
 // reddens this test first; regenerating the fixture changes the sha, which
 // reddens the gateway's pin until the gateway reader is checked against it.
 
-const WIRE_SHA256 = '1b5a25ac95e91de2d6d47772c617904fb1855c3980170c35af2e634cb1e894c9';
+// CHANGED (13.59.0): regenerated by buildOccupancy's 13.59.0 shape (tools/regen_wire.mjs).
+const WIRE_SHA256 = '233848006a948735ab55c3b2542e3e26a2505681957be3ce98491eee0cbf1ae3';
 
 describe( 'compile occupancy wire (twin fixture with the gateway)', () => {
   const raw = readFileSync( join( HERE, 'fixtures', 'compile-occupancy-wire.json' ) );

@@ -9,10 +9,11 @@
 // it.
 //
 //   L1  under the HTTP transport an [INFO] line goes to stdout, never stderr
-//   A5  no optional module is demoted for token reasons: over the token cap the
-//       body is returned whole and flagged, and nothing is demoted
-//   A6  the line budget is maxLines minus coreLines minus lane, shown on a case
-//       where the core reserve alone decides whether a module loads
+//   A5  CHANGED (13.59.0, WORK-ORDER-2026-12-13-03): over the token ceiling the
+//       unprotected are demoted whole, and a protected overrun is returned
+//       whole and flagged (before: nothing was demoted for tokens)
+//   A6  CHANGED (13.59.0): no line key is read, so the core reserve decides
+//       nothing (before: the line budget was maxLines minus coreLines minus lane)
 // ---------------------------------------------------------------------------
 
 import { test, describe, afterEach } from 'node:test';
@@ -44,48 +45,42 @@ async function compile( budget = {} ) {
   return { isError: r.isError === true, body: JSON.parse( r.content[ 0 ].text ) };
 }
 
-describe( 'Amendment 1 criterion 5: no demotion for token reasons', () => {
-  test( 'over the token cap every selected module is dispatched whole, flagged, and none is demoted', async () => {
+// CHANGED (13.59.0, WORK-ORDER-2026-12-13-03 A1, R2 route (b), R11): Amendment 1
+// criterion 5 ruled that nothing is demoted for tokens; this order reverses it
+// ("remove the line ceiling so the token budget does the work"). The token
+// ceiling is now the only ceiling: it demotes the unprotected, never refuses,
+// and returns a protected set that alone exceeds it whole and flagged.
+// Criterion 6 (the line budget subtracts the reserve and the lane) is retired
+// with the line budget: no line key is read.
+describe( 'Amendment 1 criteria 5 and 6, as reversed by WORK-ORDER-2026-12-13-03', () => {
+  test( 'over the token ceiling the unprotected are demoted whole, nothing is refused, and an overrun by the protected set is flagged', async () => {
     for ( const cap of [ 10, 60, 200 ] ) {
       const r = await compile( { max_compiled_tokens: cap } );
+      const o = r.body.occupancy;
       assert.equal( r.isError, false, `cap ${ cap }: not refused` );
-      assert.deepEqual( [ ...r.body.modules_loaded ].sort(), [ 'always-meta', 'cooking', 'garden', 'meta-self-check' ], `cap ${ cap }` );
-      assert.deepEqual( r.body.occupancy.truncation.demoted, [], `cap ${ cap }: nothing demoted` );
-      assert.equal( r.body.occupancy.over_cap, true );
-      assert.ok( r.body.occupancy.truncation.markers.some( ( m ) => new RegExp( `exceeds the ${ cap }-token cap .*returned whole, not truncated` ).test( m ) ) );
+      for ( const id of [ 'always-meta', 'meta-self-check' ] ) assert.ok( r.body.modules_loaded.includes( id ), `cap ${ cap }: ${ id } is protected` );
+      assert.ok( o.truncation.demoted.includes( 'cooking' ), `cap ${ cap }: the 400-line module does not fit` );
+      assert.deepEqual( [ ...r.body.modules_loaded, ...o.truncation.demoted ].sort(), [ 'always-meta', 'cooking', 'garden', 'meta-self-check' ], `cap ${ cap }: every candidate is loaded or demoted, whole` );
+      assert.equal( o.over_cap, o.tokens_used > cap, `cap ${ cap }` );
+      if ( o.over_cap ) assert.ok( o.truncation.markers.some( ( m ) => new RegExp( `exceeds the ${ cap }-token ceiling .*returned whole, not truncated` ).test( m ) ) );
     }
   } );
 
-  test( 'the compile source holds no token-side demotion stage (comment lines removed)', () => {
+  test( 'the compile source reads no line key: the comparison went with the read (P4; comment lines removed)', () => {
     // Whole-line comments only: a block-comment strip would also eat code between a
     // '/*' inside a string (a glob in a path list) and the next comment close.
     const src = readFileSync( join( HERE, '..', 'tools', 'skill-modular.js' ), 'utf8' )
       .replace( /^\s*(\/\/|\*|\/\*).*$/gm, '' );
-    assert.doesNotMatch( src, /token_budget|tokenStage|budget_unsatisfiable/ );
-  } );
-} );
-
-describe( 'Amendment 1 criterion 6: the line budget subtracts the core reserve and the lane', () => {
-  test( 'resolveLineBudget is maxLines - coreLines - lane', () => {
-    assert.equal( SM.resolveLineBudget( { max_compiled_lines: 3200, core_reserve_lines: 250 } ).specialistLines, 2950,
-      'the order\'s 3,200 gives 2,950 against a 2,990 floor (Amendment 1 section 1.3)' );
-    assert.equal( SM.resolveLineBudget( { max_compiled_lines: 3240, core_reserve_lines: 250 } ).specialistLines, 2990 );
-    assert.equal( SM.resolveLineBudget( { max_compiled_lines: 1250, core_reserve_lines: 250, frame_lane_lines: 350 } ).specialistLines, 650 );
+    assert.doesNotMatch( src, /max_compiled_lines|core_reserve_lines|frame_lane_lines|specialist_budget_lines|demotion_order/ );
   } );
 
-  test( 'the reserve decides: 652 / 250 leaves 402 lines and demotes cooking; 652 / 244 leaves 408 and loads it', async () => {
-    // CHANGED (13.57.0, WORK-ORDER-2026-12-13-01 R5): the budget charges measured lines. The fixture's
-    // selection measures 3 (always-meta) + 4 (garden) + 401 (cooking: 400 lines and a final newline, which
-    // countLines counts) = 408 lines; by estimate it was 3 + 4 + 400 = 407. The boundary moves by that one
-    // line, so the loose reserve is 244 (408 lines) rather than 245 (407). The property is unchanged: one
-    // line of reserve decides.
+  test( 'the reserve decides nothing: 652 / 250 and 652 / 244 compile alike and both load cooking', async () => {
     const tight = await compile( { max_compiled_lines: 652, core_reserve_lines: 250 } );
-    assert.deepEqual( tight.body.occupancy.truncation.demoted, [ 'cooking' ] );
-    const edge = await compile( { max_compiled_lines: 652, core_reserve_lines: 245 } );
-    assert.deepEqual( edge.body.occupancy.truncation.demoted, [ 'cooking' ], '407 lines do not hold a 408-line selection' );
     const loose = await compile( { max_compiled_lines: 652, core_reserve_lines: 244 } );
-    assert.deepEqual( loose.body.occupancy.truncation.demoted, [] );
-    assert.ok( loose.body.modules_loaded.includes( 'cooking' ) );
+    assert.deepEqual( tight.body.occupancy.truncation.demoted, [] );
+    assert.deepEqual( tight.body.modules_loaded, loose.body.modules_loaded );
+    assert.ok( tight.body.modules_loaded.includes( 'cooking' ) );
+    assert.equal( tight.body.content, loose.body.content );
   } );
 } );
 

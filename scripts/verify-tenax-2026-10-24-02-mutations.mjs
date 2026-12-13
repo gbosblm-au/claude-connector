@@ -25,18 +25,17 @@ const ROOT = join( dirname( fileURLToPath( import.meta.url ) ), '..' );
 const T = 'src/tests/frame-lane.test.js';
 const SM = 'src/tools/skill-modular.js';
 
+// CHANGED (13.59.0, WORK-ORDER-2026-12-13-03 R2 route (b), R5, R11): the lane's
+// arithmetic is retired with the line ceiling (src/tests/frame-lane.test.js says
+// why), so its five mutations, which edited resolveLineBudget and the line
+// allowance, have no code to edit. The two claims that replace them are pinned:
+// no line key or lane changes a compile, and nothing exports a line resolver.
 const MUTATIONS = [
-  { claim: 'C-FLANE-NO-COMPILE-DELTA', name: 'the lane injected into the compile\'s allowance: the raised ceiling\'s lines handed to compiled modules', test: T, pattern: 'C-FLANE-NO-COMPILE-DELTA',
-    edits: [ { file: SM, find: '  const specialistBudget = resolveLineBudget(budget).specialistLines;',
-      replace: '  const specialistBudget = resolveLineBudget(budget).specialistLines + resolveLineBudget(budget).frameLaneLines;' } ] },
-  { claim: 'C-FLANE-ZERO-DISABLES', name: 'a 350-line lane shipped as the default', test: T, pattern: 'C-FLANE-ZERO-DISABLES',
-    edits: [ { file: SM, find: '  let lane = 0;\n  let problem = null;', replace: '  let lane = 350;\n  let problem = null;' } ] },
-  { claim: 'C-FLANE-ZERO-DISABLES', name: 'a lane of 0 judged against the ceiling (a problem named where no lane was set)', test: T, pattern: 'C-FLANE-ZERO-DISABLES',
-    edits: [ { file: SM, find: '  if (raw !== undefined && raw !== null && raw !== 0) {', replace: '  if (raw !== undefined && raw !== null) {' } ] },
-  { claim: 'C-FLANE-CEILING-FLOOR', name: 'a lane the ceiling cannot hold applied anyway', test: T, pattern: 'C-FLANE-CEILING-FLOOR',
-    edits: [ { file: SM, find: '    } else if (maxLines - coreLines - raw < 0) {', replace: '    } else if (false) {' } ] },
-  { claim: 'C-FLANE-CEILING-FLOOR', name: 'a malformed lane applied', test: T, pattern: 'C-FLANE-CEILING-FLOOR',
-    edits: [ { file: SM, find: '    if (!Number.isInteger(raw) || raw < 0) {', replace: '    if (false) {' } ] },
+  { claim: 'C-FLANE-NOT-READ', name: 'a line key binds the compile again', test: T, pattern: 'C-FLANE-NOT-READ',
+    edits: [ { file: SM, find: '    earned, total: candidateMap, cap: tokenCap.cap, fixed: fixedTokens,',
+      replace: '    earned, total: candidateMap, cap: (manifest.budget && manifest.budget.max_compiled_lines) ? fixedTokens : tokenCap.cap, fixed: fixedTokens,' } ] },
+  { claim: 'C-FLANE-NO-PROBLEM', name: 'a line-budget resolver is exported again', test: T, pattern: 'C-FLANE-NO-PROBLEM',
+    edits: [ { file: SM, find: 'export function moduleTokenCharge(module) {', replace: 'export function resolveLineBudget() { return null; }\nexport function moduleTokenCharge(module) {' } ] },
 ];
 
 const only = process.argv[ 2 ] || null;

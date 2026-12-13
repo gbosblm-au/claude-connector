@@ -14,6 +14,11 @@
 //   - profile_write_person writes nothing when Postgres was attempted and failed
 //     (CHANGED 13.54.0, WORK-ORDER-2026-12-12-04 R12: no automatic store fallback)
 //   - profile_write_person says why Postgres was skipped when it was (R11)
+//
+// CHANGED (13.59.0, WORK-ORDER-2026-12-13-03 Part E, R22, C8): PROFILES.md is not
+// read by profile_read. The three fallback tests and the seed test now assert the
+// opposite (no volume content served, no seed write), and a skipped Postgres
+// write writes nothing (a volume-only write would not be read by anything).
 
 import { test, before, beforeEach, after } from 'node:test';
 import assert from 'node:assert/strict';
@@ -134,48 +139,55 @@ test('profile_read returns from Postgres when the gateway is reachable and has d
   assert.equal(readCallsTo('/ti-tools/profile-write').length, 0);
 });
 
-test('profile_read falls back to PROFILES.md when the gateway returns 404', async () => {
-  writeProfiles(TWO_PERSON);                       // 2 persons -> not safe to seed
-  routes.read = { status: 404, json: { existing: false } };
+test('profile_read does not fall back to PROFILES.md when the gateway returns 404', async () => {
+  writeProfiles(TWO_PERSON);
+  routes.read = { status: 404, json: { existing: false, revision: 0 } };
 
   const result = await handleProfileRead({}, CTX);
   const p = payloadOf(result);
 
-  assert.equal(p.profile_source, 'volume');
-  assert.ok(p.content.includes('## Brian'));       // served from the volume
-  assert.equal(p.person_count, 2);
-  // Multi-person file is not seeded.
+  assert.equal(p.profile_source, 'postgres');
+  assert.equal(p.existing, false);
+  assert.equal(p.content, '', 'nothing from the volume');
+  assert.equal(p.person_count, 0);
+  assert.match(p.note, /PROFILES\.md on the volume is not read and is not seeded from/);
   assert.equal(readCallsTo('/ti-tools/profile-write').length, 0);
 });
 
-test('profile_read falls back to PROFILES.md when the gateway is unreachable', async () => {
+test('profile_read does not fall back to PROFILES.md when the gateway is unreachable', async () => {
   writeProfiles(ONE_PERSON);
   routes.readReject = true;
 
   const result = await handleProfileRead({}, CTX);
   const p = payloadOf(result);
 
-  assert.equal(p.profile_source, 'volume');
-  assert.ok(p.content.includes('## Brian'));
+  assert.equal(p.profile_source, 'unavailable');
+  assert.equal(p.content, null);
+  assert.match(p.note, /^No profile read: the gateway read failed/);
   assert.equal(readCallsTo('/ti-tools/profile-read').length, 1); // attempted then failed
 });
 
-test('profile_read seeds Postgres when PROFILES.md has data but Postgres 404s', async () => {
-  writeProfiles(ONE_PERSON);                       // single person -> safe to seed
+test('profile_read does not seed Postgres from PROFILES.md when Postgres 404s', async () => {
+  writeProfiles(ONE_PERSON);
   routes.read  = { status: 404, json: { existing: false } };
-  routes.write = { status: 200, json: { ok: true, changed: true, revision: 1 } };
 
-  const result = await handleProfileRead({}, CTX);
-  const p = payloadOf(result);
+  const p = payloadOf(await handleProfileRead({}, CTX));
 
-  assert.equal(p.profile_source, 'volume');
-  const writes = readCallsTo('/ti-tools/profile-write');
-  assert.equal(writes.length, 1, 'exactly one seed write');
-  assert.equal(writes[0].body.mode, 'replace');
-  assert.equal(writes[0].body.source, 'profile_sync');
-  assert.equal(writes[0].body.tenant_id, 'ts_50f3be57');
-  assert.equal(writes[0].body.user_id, '8');
-  assert.ok(writes[0].body.content.includes('## Brian'));
+  assert.equal(p.existing, false);
+  assert.equal(readCallsTo('/ti-tools/profile-write').length, 0, 'no seed write');
+});
+
+test('profile_read derives persons from the stored row, and one person\'s section on request', async () => {
+  routes.read = { status: 200, json: { existing: true, content: TWO_PERSON, revision: 9 } };
+  const all = payloadOf(await handleProfileRead({}, CTX));
+  assert.equal(all.person_count, 2);
+  assert.deepEqual(all.persons.map((x) => x.name), ['Brian', 'Mila']);
+  const mila = payloadOf(await handleProfileRead({ person_name: 'mila' }, CTX));
+  assert.ok(mila.content.startsWith('## Mila'));
+  assert.equal(mila.person.name, 'Mila');
+  const nobody = payloadOf(await handleProfileRead({ person_name: 'Zed' }, CTX));
+  assert.equal(nobody.content, null);
+  assert.match(nobody.note, /not a section of the stored profile/);
 });
 
 test('profile_write_person writes Postgres first, then caches to PROFILES.md', async () => {
@@ -250,20 +262,21 @@ test('profile_write_person reports a gateway refusal as it came and writes nothi
   assert.equal(readFileSync(PROFILES_PATH, 'utf8'), before, 'PROFILES.md untouched');
 });
 
-test('profile_write_person names why Postgres was skipped when no identity resolves (R11)', async () => {
+test('profile_write_person names why Postgres was skipped when no identity resolves, and writes nothing (R11; CHANGED 13.59.0)', async () => {
   const result = await handleProfileWritePerson(
     { person_name: 'Brian', profile_content: '## Brian\nLocal bio', change_note: 'owner mode' },
     null
   );
   const p = payloadOf(result);
 
-  assert.equal(p.success, true);
-  assert.equal(p.primary_store, 'volume');
+  assert.equal(result.isError, true);
+  assert.equal(p.success, false);
+  assert.equal(p.primary_store, 'none');
   assert.equal(p.postgres.attempted, false);
   assert.match(p.postgres.skipped_reason, /^identity_unresolved: no tenant_id and user_id for this call$|^identity_unresolved: no user_id for this call$/);
-  assert.match(p.note, /Postgres was skipped \(identity_unresolved/);
+  assert.match(p.note, /^NOT WRITTEN\. Postgres was skipped \(identity_unresolved/);
   assert.equal(calls.length, 0, 'the gateway is not called without identity');
-  assert.ok(readFileSync(PROFILES_PATH, 'utf8').includes('Local bio'));
+  assert.ok(!existsSync(PROFILES_PATH), 'no volume-only write');
 });
 
 test('profile_write_person forwards the gateway outcome on a Postgres no-op (R10)', async () => {
@@ -281,7 +294,7 @@ test('profile_write_person forwards the gateway outcome on a Postgres no-op (R10
   assert.equal(p.postgres.changed, false);
 });
 
-test('profile_read stays on the volume when no identity is resolvable', async () => {
+test('profile_read reads nothing when no identity is resolvable, and says so (CHANGED 13.59.0)', async () => {
   writeProfiles(ONE_PERSON);
   routes.read = { status: 200, json: { existing: true, content: 'should-not-be-used', revision: 1 } };
 
@@ -289,7 +302,9 @@ test('profile_read stays on the volume when no identity is resolvable', async ()
   const result = await handleProfileRead({}, null);
   const p = payloadOf(result);
 
-  assert.equal(p.profile_source, 'volume');
+  assert.equal(p.profile_source, 'unavailable');
+  assert.equal(p.content, null, 'and nothing from the volume');
+  assert.match(p.note, /^No profile read: this call carries no tenant and user/);
   assert.equal(calls.length, 0, 'gateway must not be called without identity');
 });
 

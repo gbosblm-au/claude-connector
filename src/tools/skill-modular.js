@@ -16,15 +16,16 @@
 //   modules/                     - specialist module files
 //
 // Dispatcher algorithm (6 layers from v11.3.0):
-//   Layer 0: Person Prior - module frequency boost from PROFILES.md (NEW v11.3.0)
+//   Layer 0: Person Prior - module frequency boost from the gateway's
+//            /ti-tools/module-frequency (v11.3.0; v13.59.0 no PROFILES.md read)
 //   Layer 1: Mandatory modules from trigger conditions
 //   Layer 2: Lexical/phrasal scoring against MANIFEST triggers
 //   Layer 3: Tag-web association
 //   Layer 4: Adjacency expansion
 //   Layer 5: Dependency resolution
-//   Layer 6: Budget enforcement and demotion
+//   Layer 6: Budget enforcement and demotion (v13.59.0: the token ceiling only)
 //
-// Works for any person with a module_frequency table in PROFILES.md.
+// Works for any user whose module activations the gateway has recorded.
 //
 // Compilation is fast: the MANIFEST is small (~50KB), walked programmatically.
 // All editing and file I/O happens in Node.js, no LLM calls during compilation.
@@ -35,6 +36,7 @@ import {
   mkdirSync,
   existsSync,
 } from 'node:fs';
+import { createHash } from 'node:crypto';
 import { log } from '../utils/logger.js';
 import { loadMergedManifest } from './manifest-fragments.js';
 // v13.38.0 (WO-2026-11-20-03 D3): the one resolver of "which file is module
@@ -56,7 +58,7 @@ import {
 // they touch; see src/utils/storeWriteDiscipline.js.
 import { beginBulkRewrite, CONNECTOR_STORE_FAMILIES } from '../utils/storeWriteDiscipline.js';
 // v13.39.0 (TENAX-2026-10-15-01 H-7): occupancy measured at assembly.
-import { measurePart, compileTokenCap, buildOccupancy } from './skill-occupancy.js';
+import { measurePart, compileTokenCap, buildOccupancy, chargeTokens, occupancyLine } from './skill-occupancy.js';
 // v13.39.0 (TENAX-2026-10-15-01 H-8): selection telemetry. The WRITER only: the
 // dispatch layer never imports the reader (static guard in
 // src/tests/selection-telemetry.test.js).
@@ -67,6 +69,9 @@ import { appendLedgerEntry, fileDigest, contentDigest, actorFrom } from '../util
 // ---------------------------------------------------------------------------
 // Path helpers
 // ---------------------------------------------------------------------------
+
+/** The module appended last on every compile, charged with CORE (fixed). */
+export const SELF_CHECK_ID = 'meta-self-check';
 
 export function getModularPaths() {
   const skillFilePath = process.env.SKILL_FILE_PATH || '/data/skill/SKILL.md';
@@ -95,7 +100,6 @@ export function getModularPaths() {
     modulesDir:        sharedModulesDir,
     archiveDir:        avaDir + 'archive/',
     canonicalSkill:    skillFilePath,
-    profilesFile:      process.env.PROFILES_FILE_PATH || avaDir + 'PROFILES.md',
     isTenantMode:      clientMode === 'tenant',
     tenantId,
     ownerAvaDir,
@@ -176,124 +180,146 @@ function countLines(content) {
 } )();
 
 // ---------------------------------------------------------------------------
-// Layer 0: Person Prior (v11.3.0)
+// Layer 0: Person Prior (v11.3.0; v13.59.0, WORK-ORDER-2026-12-13-03 Part E)
 // ---------------------------------------------------------------------------
+//
+// From v13.59.0 the prior is read from the gateway only: POST
+// /ti-tools/module-frequency, which aggregates self_model.module_activations
+// for the session's tenant and user (Gateway routes/ti-tools.js). PROFILES.md
+// on the volume is not tested for, read or required by any dispatch path
+// (R13, A2): the file stopped being the store when the profile moved to
+// Postgres. It may still be written as an export (R21), and it is not deleted
+// (P3).
+//
+// The person is the session's identity (tenant and user), which the gateway
+// sends with every compile from Gateway 2.432.0; person_name is a label for
+// the log line, not a key (R14).
+//
+// Until v13.59.0 two lines reported the outcome and both could read as a
+// failure: "PROFILES.md not found - Layer 0 no-op" (the file check) and
+// "Person prior: inactive (no frequency data or below min_sessions)" (the
+// session line). They were two different states and neither said which. Now
+// the outcome is one of a closed set of states, reported on ONE line per
+// compile, naming the state and what selection did about it (R15, R18, R19,
+// R20, C10, C11). Every state except `active` falls back to score selection,
+// which is correct and is said.
 
-function parseModuleFrequency(profilesContent, personName) {
-  if (!profilesContent || !personName) return null;
-  const lines = profilesContent.split('\n');
-  const escapedName = personName.trim().replace(/[.*+?^${}()|[\\]\\]/g, '\\$&');
-  const personHeaderRe = new RegExp('^##\\s+' + escapedName + '\\s*$', 'i');
-  let inPerson = false, inFreq = false, headerSeen = false, maxTotal = 0;
-  const rows = [];
-  for (const line of lines) {
-    if (!inPerson) { if (personHeaderRe.test(line)) inPerson = true; continue; }
-    if (/^##\s/.test(line)) break;
-    if (!inFreq) { if (/^###\s+[Mm]odule\s+[Ff]requency/.test(line)) inFreq = true; continue; }
-    if (/^###/.test(line)) break;
-    if (/^\|/.test(line)) {
-      const cells = line.split('|').map(c => c.trim()).filter(Boolean);
-      if (!headerSeen) { if (cells[0] === 'module_id') headerSeen = true; continue; }
-      if (/^[-:]+$/.test(cells[0])) continue;
-      if (cells.length >= 4) {
-        const moduleId = cells[0], sessActive = parseInt(cells[1],10), sessTotal = parseInt(cells[2],10);
-        const frequency = parseFloat(cells[3]), lastActive = cells[4] || '';
-        if (moduleId && !isNaN(frequency)) {
-          rows.push({ module_id: moduleId, sessions_active: sessActive, sessions_total: sessTotal, frequency, last_active: lastActive });
-          if (sessTotal > maxTotal) maxTotal = sessTotal;
-        }
-      }
-    }
-  }
-  return rows.length > 0 ? { rows, sessions_total: maxTotal } : null;
-}
+/** The closed set of Layer 0 outcomes (R18). */
+export const PERSON_PRIOR_STATES = Object.freeze({
+  ACTIVE:              'active',
+  NO_ACTIVATIONS:      'no_activations_recorded',
+  BELOW_MIN_SESSIONS:  'below_min_sessions',
+  NONE_OVER_THRESHOLD: 'none_over_threshold',
+  DISABLED_BY_ENV:     'disabled_by_env',
+  DISABLED_BY_CONFIG:  'disabled_by_config',
+  NO_IDENTITY:         'no_identity',
+  GATEWAY_UNCONFIGURED: 'gateway_unconfigured',
+  READ_FAILED:         'read_failed',
+});
 
-// Shared qualification: turn a parsed module-frequency table into a prior.
-// Used by both the PROFILES.md path (personPriorLayer) and the Postgres path
-// (resolvePersonPrior), so both apply identical threshold/min-session gating.
-function buildPriorFromParsed(parsed, priorConfig, personName = '') {
-  const noop = { boostSet: new Set(), priorModules: [], active: false };
-  if (!parsed || !Array.isArray(parsed.rows) || parsed.rows.length === 0) return noop;
-
+/**
+ * The prior a set of module-frequency rows qualifies, with the state that
+ * names why when it qualifies nothing. Pure.
+ *
+ * @param {Array<{module_id: string, frequency: number, sessions_total?: number}>} rows
+ * @param {object} [priorConfig] DISPATCH_RULES.json person_prior_config.
+ * @returns {{ state: string, boostSet: Set<string>, priorModules: string[], active: boolean, rows: number, sessions_total: number, threshold: number, min_sessions: number, max_modules: number }}
+ */
+export function priorFromRows(rows, priorConfig = {}) {
   const threshold   = (typeof priorConfig?.frequency_threshold      === 'number') ? priorConfig.frequency_threshold      : 0.6;
   const maxModules  = (typeof priorConfig?.max_prior_modules         === 'number') ? priorConfig.max_prior_modules         : 12;
   const minSessions = (typeof priorConfig?.min_sessions_before_prior === 'number') ? priorConfig.min_sessions_before_prior : 3;
-
-  if ((parsed.sessions_total || 0) < minSessions) {
-    log('info', `skill-modular: person prior: sessions=${parsed.sessions_total} < min=${minSessions} - suppressed`);
-    return noop;
-  }
-  const qualified    = parsed.rows.filter(r => r.frequency >= threshold).sort((a, b) => b.frequency - a.frequency).slice(0, maxModules);
-  const priorModules = qualified.map(r => r.module_id);
-  log('info', `skill-modular: person prior for "${personName}": ${priorModules.length} modules (threshold=${threshold}, sessions=${parsed.sessions_total})`);
-  return { boostSet: new Set(priorModules), priorModules, active: priorModules.length > 0 };
-}
-
-function personPriorLayer(profilesFile, personName, priorConfig) {
-  const noop = { boostSet: new Set(), priorModules: [], active: false };
-  if (!personName) return noop;
-  if (priorConfig && priorConfig.enabled === false) {
-    log('info', 'skill-modular: person prior: disabled via config');
-    return noop;
-  }
-  let profilesContent = null;
-  try { if (existsSync(profilesFile)) profilesContent = readFileSync(profilesFile, 'utf8'); }
-  catch (err) { log('warn', `skill-modular: person prior: cannot read profiles: ${err.message}`); return noop; }
-  if (!profilesContent) {
-    log('info', 'skill-modular: person prior: PROFILES.md not found - Layer 0 no-op');
-    return noop;
-  }
-  const parsed = parseModuleFrequency(profilesContent, personName);
-  if (!parsed) {
-    log('info', `skill-modular: person prior: no module_frequency for "${personName}" - Layer 0 no-op`);
-    return noop;
-  }
-  return buildPriorFromParsed(parsed, priorConfig, personName);
+  const list = Array.isArray(rows) ? rows.filter((r) => r && typeof r.module_id === 'string' && Number.isFinite(Number(r.frequency))) : [];
+  const sessionsTotal = list.reduce((n, r) => Math.max(n, Number(r.sessions_total) || 0), 0);
+  const base = { boostSet: new Set(), priorModules: [], active: false, rows: list.length, sessions_total: sessionsTotal, threshold, min_sessions: minSessions, max_modules: maxModules };
+  if (list.length === 0) return { ...base, state: PERSON_PRIOR_STATES.NO_ACTIVATIONS };
+  if (sessionsTotal < minSessions) return { ...base, state: PERSON_PRIOR_STATES.BELOW_MIN_SESSIONS };
+  const qualified = list.filter((r) => Number(r.frequency) >= threshold)
+    .sort((a, b) => Number(b.frequency) - Number(a.frequency) || a.module_id.localeCompare(b.module_id)).slice(0, maxModules);
+  if (qualified.length === 0) return { ...base, state: PERSON_PRIOR_STATES.NONE_OVER_THRESHOLD };
+  const priorModules = qualified.map((r) => r.module_id);
+  return { ...base, state: PERSON_PRIOR_STATES.ACTIVE, boostSet: new Set(priorModules), priorModules, active: true };
 }
 
 /**
- * Resolve the person prior (Layer 0), Postgres-primary with PROFILES.md
- * fallback. When identity is resolvable and the gateway is reachable, module
- * frequency comes from self_model via /ti-tools/module-frequency. On empty data,
- * error, unreachable gateway, or missing identity, falls back to the PROFILES.md
- * module_frequency table exactly as before.
+ * Resolve Layer 0 for one compile. Never throws: every failure is a state.
  *
- * @returns {Promise<{boostSet:Set, priorModules:string[], active:boolean, source:string}>}
+ * @param {object} o
+ * @param {boolean} o.priorEnvEnabled   AVA_PERSON_PRIOR_ENABLED is not 'false'.
+ * @param {object} [o.priorConfig]      DISPATCH_RULES.json person_prior_config.
+ * @param {{tenantId: string|null, userId: string|null}} [o.identity]
+ * @param {Function} [o.readFrequency]  moduleFrequencyRemote, or a test double.
+ * @param {boolean} [o.configured]      gatewayConfigured().
+ * @returns {Promise<object>} priorFromRows' shape plus state, identity and error.
  */
-async function resolvePersonPrior(paths, personName, priorConfig, identity) {
-  const noop = { boostSet: new Set(), priorModules: [], active: false, source: 'none' };
-  if (!personName) return noop;
-  if (priorConfig && priorConfig.enabled === false) {
-    log('info', 'skill-modular: person prior: disabled via config');
-    return noop;
+export async function resolvePersonPrior({ priorEnvEnabled, priorConfig = {}, identity = null, readFrequency = moduleFrequencyRemote, configured = gatewayConfigured() }) {
+  const idOut = { tenantId: identity?.tenantId || null, userId: identity?.userId || null };
+  const empty = { ...priorFromRows([], priorConfig), identity: idOut, error: null };
+  if (!priorEnvEnabled) return { ...empty, state: PERSON_PRIOR_STATES.DISABLED_BY_ENV, rows: null };
+  if (priorConfig && priorConfig.enabled === false) return { ...empty, state: PERSON_PRIOR_STATES.DISABLED_BY_CONFIG, rows: null };
+  if (!configured) return { ...empty, state: PERSON_PRIOR_STATES.GATEWAY_UNCONFIGURED, rows: null };
+  if (!idOut.tenantId || !idOut.userId) return { ...empty, state: PERSON_PRIOR_STATES.NO_IDENTITY, rows: null };
+  let rows;
+  try {
+    rows = await readFrequency(idOut.tenantId, idOut.userId);
+  } catch (err) {
+    return { ...empty, state: PERSON_PRIOR_STATES.READ_FAILED, rows: null, error: err && err.message ? String(err.message) : 'error' };
   }
+  return { ...priorFromRows(rows, priorConfig), identity: idOut, error: null };
+}
 
-  if (identity && identity.tenantId && identity.userId && gatewayConfigured()) {
-    try {
-      const rows = await moduleFrequencyRemote(identity.tenantId, identity.userId);
-      if (Array.isArray(rows) && rows.length > 0) {
-        const sessions_total = rows[0]?.sessions_total || Math.max(0, ...rows.map(r => r.sessions_total || 0));
-        const parsed = {
-          rows: rows.map(r => ({
-            module_id:       r.module_id,
-            frequency:       r.frequency,
-            sessions_active: r.sessions_active,
-            sessions_total:  r.sessions_total,
-          })),
-          sessions_total,
-        };
-        const prior = buildPriorFromParsed(parsed, priorConfig, personName);
-        log('info', `skill-modular: person prior source=postgres for "${personName}" (sessions=${sessions_total}).`);
-        return { ...prior, source: 'postgres' };
-      }
-      log('info', `skill-modular: person prior: no Postgres module-frequency for "${personName}" - falling back to PROFILES.md`);
-    } catch (err) {
-      log('warn', `skill-modular: person prior: Postgres module-frequency failed, using PROFILES.md: ${err.message}`);
+/**
+ * The one Layer 0 line (C10): the state, the evidence for it, and what
+ * selection did. Pure.
+ *
+ * @param {object} prior       resolvePersonPrior's result.
+ * @param {string} [personName]
+ * @param {{ overridden?: boolean, loaded?: string[], cut?: string[] }} [outcome]
+ * @returns {string}
+ */
+export function personPriorLine(prior, personName = '', outcome = {}) {
+  const who = prior.identity && prior.identity.tenantId && prior.identity.userId
+    ? `tenant ${prior.identity.tenantId} user ${prior.identity.userId}${personName ? ` (${personName})` : ''}`
+    : (personName ? `"${personName}" (no tenant and user)` : 'no person');
+  const fallback = '; selection proceeds on score alone';
+  const S = PERSON_PRIOR_STATES;
+  let text;
+  switch (prior.state) {
+    case S.ACTIVE: {
+      const loaded = outcome.loaded || prior.priorModules;
+      const cut = outcome.cut || [];
+      text = `active for ${who}: ${prior.priorModules.length} module(s) at frequency >= ${prior.threshold} over ${prior.sessions_total} recorded session(s)`
+        + `${outcome.overridden ? ', overridden (no overlap with the lexical candidates), so none injected' : `, ${loaded.length} loaded${cut.length ? `, ${cut.length} cut by the ceiling` : ''}`}: ${prior.priorModules.join(', ')}`;
+      break;
     }
+    case S.NO_ACTIVATIONS:
+      text = `no activations recorded for ${who}: the gateway's module-frequency read returned no rows, so there is nothing to weight by (not a fault in the read)${fallback}`;
+      break;
+    case S.BELOW_MIN_SESSIONS:
+      text = `weighting data exists for ${who} but is below the minimum: ${prior.rows} module row(s) over ${prior.sessions_total} recorded session(s), minimum ${prior.min_sessions}${fallback}`;
+      break;
+    case S.NONE_OVER_THRESHOLD:
+      text = `weighting data exists for ${who} over ${prior.sessions_total} recorded session(s), but no module reaches frequency ${prior.threshold}${fallback}`;
+      break;
+    case S.DISABLED_BY_ENV:
+      text = `disabled by AVA_PERSON_PRIOR_ENABLED=false; weighting data was not read${fallback}`;
+      break;
+    case S.DISABLED_BY_CONFIG:
+      text = `disabled by DISPATCH_RULES.json person_prior_config.enabled=false; weighting data was not read${fallback}`;
+      break;
+    case S.GATEWAY_UNCONFIGURED:
+      text = `not read: the gateway is not configured (GATEWAY_URL or TS_TENANT_GATEWAY_URL, and GATEWAY_ADMIN_KEY)${fallback}`;
+      break;
+    case S.NO_IDENTITY:
+      text = `not read: the compile carries no tenant and user for ${who}, and module frequency is kept per user${fallback}`;
+      break;
+    case S.READ_FAILED:
+      text = `not read: the gateway's module-frequency read failed for ${who} (${prior.error})${fallback}`;
+      break;
+    default:
+      text = `state ${prior.state}${fallback}`;
   }
-
-  const prior = personPriorLayer(paths.profilesFile, personName, priorConfig);
-  return { ...prior, source: 'volume' };
+  return `skill-modular: layer0 person prior: ${text}`;
 }
 
 function checkPriorOverride(priorConfig, priorModules, layer1Scores) {
@@ -315,6 +341,53 @@ function checkPriorOverride(priorConfig, priorModules, layer1Scores) {
 function tokenise(text) {
   return (text || '').toLowerCase().replace(/[^\w\s]/g, ' ').split(/\s+/).filter(Boolean);
 }
+
+/**
+ * The dispatch constants, named where the code reads them (v13.59.0,
+ * WORK-ORDER-2026-12-13-03 amendment 2, R38, C20), so the values in force are
+ * reported as read on every compile rather than quoted from DISPATCH_RULES.json.
+ * No code reads DISPATCH_RULES.json layer1_scoring, layer2_tag_web,
+ * layer3_adjacency or layer5_budget: editing those blocks changes nothing, and
+ * each compile names them in dispatch_rules_unread. The values are unchanged
+ * from v13.58.0; this release names them and changes none (amendment 2, P6).
+ *
+ *   guaranteed_seed      the score an always_load, mandatory: true or
+ *                        condition-mandatory module enters the candidate map at
+ *   lexical_admit        a module's own trigger score that admits it (layer 1)
+ *   high_confidence      a module's OWN layer-1 score at or above which it is
+ *                        protected; inherited score never protects
+ *   tag_web_multiplier   a tag-web arrival's score, times its source's score
+ *   co_load_score        an adjacency co_load arrival's score (flat, not a
+ *                        multiple of its source)
+ *   weak_co_load_score   a weak_co_load arrival's score (flat)
+ *   person_prior_score   a person-prior module's score
+ *   learned_linkage_score  a learned linkage arrival's score
+ */
+export const DISPATCH_CONSTANTS = Object.freeze({
+  guaranteed_seed: 10,
+  lexical_admit: 2,
+  high_confidence: 5,
+  tag_web_multiplier: 0.5,
+  co_load_score: 0.7,
+  weak_co_load_score: 0.3,
+  person_prior_score: 3.0,
+  learned_linkage_score: 0.5,
+});
+
+/**
+ * The DISPATCH_RULES.json keys the compile reads. Any other top-level key is
+ * reported per compile as unread (R31, R32, amendment 2 R38).
+ */
+export const DISPATCH_RULES_READ_KEYS = Object.freeze(['layer0_mandatory', 'learned_linkages', 'person_prior_config']);
+
+/**
+ * The conditions detectTriggerConditions tests, in the order it tests them
+ * (R31). There is no session-type detector: DISPATCH_RULES.json
+ * session_type_profiles is read by no code.
+ */
+export const TRIGGER_CONDITIONS = Object.freeze([
+  'real_mode', 'ava_trigger', 'writing_task_named_recipient', 'creative_fiction', 'book_reading', 'ava_self_reference', 'humour_production',
+]);
 
 function detectTriggerConditions(query) {
   const q = (query || '').toLowerCase();
@@ -431,17 +504,41 @@ function layer1Score(manifest, query, contextHint) {
       if (queryLower.includes(subject.toLowerCase())) score += 1;
     }
 
-    if (score >= 2) {
-      scores[module.id] = { score, highConfidence: score >= 5 };
+    if (score >= DISPATCH_CONSTANTS.lexical_admit) {
+      scores[module.id] = { score, highConfidence: score >= DISPATCH_CONSTANTS.high_confidence };
     }
   }
 
   return scores;
 }
 
+/**
+ * Record one contribution to an arriving module (amendment 2 R39). Keeps the
+ * highest contribution per source module, so a module reached from one source
+ * through several tags is listed once.
+ */
+function recordSource(sources, id, from, contribution, extra = {}) {
+  const list = sources[id] || (sources[id] = []);
+  const at = list.findIndex((e) => e.from === from);
+  const entry = { from, contribution: Math.round(contribution * 1000) / 1000, ...extra };
+  if (at === -1) list.push(entry);
+  else if (entry.contribution > list[at].contribution) list[at] = entry;
+}
+
 // v13.51.0 (WORK-ORDER-2026-12-02-04 F2): exported for its unit test only; selection
 // still reaches it solely through compileSkill.
-export function layer2TagWeb(manifest, candidates) {
+/**
+ * Layer 2 (tag web). v13.59.0 (amendment 2 R39): when `sources` is given,
+ * every contribution is recorded there by arriving module id, as
+ * { from, contribution } with the highest contribution per source, without
+ * changing what is added or at what score.
+ *
+ * @param {object} manifest
+ * @param {Object<string, number>} candidates
+ * @param {Object<string, Array>|null} [sources]
+ * @returns {Object<string, number>}
+ */
+export function layer2TagWeb(manifest, candidates, sources = null) {
   const tagWeb = manifest.tag_web || {};
   const moduleMap = {};
   for (const m of (manifest.modules || [])) moduleMap[m.id] = m;
@@ -470,10 +567,12 @@ export function layer2TagWeb(manifest, candidates) {
         const otherTriggerText = JSON.stringify(otherModule.triggers || {}).toLowerCase();
         const tagHitsInOther = keywords.some(kw => otherTriggerText.includes(kw));
         if (tagHitsInOther) {
+          const contribution = score * DISPATCH_CONSTANTS.tag_web_multiplier;
           additions[otherModule.id] = Math.max(
             additions[otherModule.id] || 0,
-            score * 0.5
+            contribution
           );
+          if (sources) recordSource(sources, otherModule.id, modId, contribution, { tag });
         }
       }
     }
@@ -482,7 +581,7 @@ export function layer2TagWeb(manifest, candidates) {
   return additions;
 }
 
-function layer3Adjacency(manifest, candidateIds) {
+function layer3Adjacency(manifest, candidateIds, sources = null) {
   const moduleMap = {};
   for (const m of (manifest.modules || [])) moduleMap[m.id] = m;
   const additions = {};
@@ -494,16 +593,19 @@ function layer3Adjacency(manifest, candidateIds) {
     const coLoad = adj.co_load || [];
     const weakCoLoad = adj.weak_co_load || [];
 
-    // co_load at 0.7 of originating score
+    // co_load at a flat 0.7 and weak_co_load at a flat 0.3: neither is a
+    // multiple of the originating score (v13.59.0: the comment said "of
+    // originating score", which the code never did).
     for (const id of coLoad) {
       if (!candidateIds.includes(id)) {
-        additions[id] = Math.max(additions[id] || 0, 0.7);
+        additions[id] = Math.max(additions[id] || 0, DISPATCH_CONSTANTS.co_load_score);
+        if (sources) recordSource(sources, id, modId, DISPATCH_CONSTANTS.co_load_score, { kind: 'co_load' });
       }
     }
-    // weak_co_load at 0.3
     for (const id of weakCoLoad) {
       if (!candidateIds.includes(id)) {
-        additions[id] = Math.max(additions[id] || 0, 0.3);
+        additions[id] = Math.max(additions[id] || 0, DISPATCH_CONSTANTS.weak_co_load_score);
+        if (sources) recordSource(sources, id, modId, DISPATCH_CONSTANTS.weak_co_load_score, { kind: 'weak_co_load' });
       }
     }
   }
@@ -511,7 +613,7 @@ function layer3Adjacency(manifest, candidateIds) {
   return additions;
 }
 
-function layer4Dependencies(manifest, candidateMap) {
+function layer4Dependencies(manifest, candidateMap, sources = null) {
   const moduleMap = {};
   for (const m of (manifest.modules || [])) moduleMap[m.id] = m;
   const additions = {};
@@ -522,6 +624,7 @@ function layer4Dependencies(manifest, candidateMap) {
     for (const reqId of (module.requires || [])) {
       const currentScore = candidateMap[reqId] || additions[reqId] || 0;
       additions[reqId] = Math.max(currentScore, score);
+      if (sources) recordSource(sources, reqId, modId, score, { kind: 'requires' });
     }
   }
 
@@ -529,154 +632,136 @@ function layer4Dependencies(manifest, candidateMap) {
 }
 
 /**
- * The line budget the compile enforces, read from MANIFEST.json `budget`.
+ * The tokens the ceiling charges for one candidate: its measured file, plus
+ * the two-character separator the assembly puts before it, on DeepSeek's
+ * ratio (skill-occupancy.js chargeTokens). v13.59.0 (WORK-ORDER-2026-12-13-03
+ * R2 route (b), R11): this replaces the line charge. A module whose file was
+ * not measured is charged 0, because it is not assembled either: the compile
+ * cannot load a file it cannot read, and budget_fallbacks names it.
  *
- * v13.42.0 (TENAX-2026-10-24-02, the frame lane; Brian's ruling 2026-10-24: a
- * reserved lane outside the ordinary budget, so other modules cannot consume
- * it). `frame_lane_lines` is the allocation reserved for the one module the
- * gateway's skill_load_random may draw per session. The compile never fills
- * it: its specialist allowance is
- *
- *     max_compiled_lines - core_reserve_lines - frame_lane_lines
- *
- * so raising max_compiled_lines by exactly the lane leaves every compile's
- * allowance, and so its selection, as it was (900 / 250 / no lane and
- * 1250 / 250 / 350 both allow 650). The lane is bounded by the gateway's one
- * draw per session; it is not a general way to load past the budget.
- *
- * Absent, null or 0: no lane, and the allowance is max - core exactly as
- * before 13.42.0. A value that is not a whole number of lines, or a lane the
- * ceiling cannot hold (max - core - lane below 0), is NOT applied: the
- * compile runs as if no lane were set (so a bad edit never shrinks or empties
- * a compile) and the problem is named in `problem`, which line_budget reports.
- * The gateway's draw refuses by name on the same two conditions
- * (Gateway lib/module-draw.js resolveFrameLane), so a lane is never charged
- * that the compile did not reserve.
- *
- * max and core keep their existing `|| default` reading (0 or absent means
- * the default), unchanged from layer5Budget before 13.42.0.
- *
- * @param {object} [budget]  MANIFEST.json budget.
- * @returns {{ maxLines: number, coreLines: number, frameLaneLines: number, specialistLines: number, problem: string|null }}
+ * @param {object|undefined} module A merged manifest entry, after hydrateLineCounts.
+ * @returns {number}
  */
-export function resolveLineBudget(budget) {
-  const b = budget && typeof budget === 'object' ? budget : {};
-  const maxLines = b.max_compiled_lines || 750;
-  const coreLines = b.core_reserve_lines || 250;
-  const raw = b.frame_lane_lines;
-  let lane = 0;
-  let problem = null;
-  // 0 is "no lane" exactly as absent is, whatever the ceiling (a ceiling
-  // below the core reserve is not a lane problem).
-  if (raw !== undefined && raw !== null && raw !== 0) {
-    if (!Number.isInteger(raw) || raw < 0) {
-      problem = `frame_lane_lines is ${JSON.stringify(raw)}; it must be a whole number of lines, 0 or more. No lane is applied.`;
-    } else if (maxLines - coreLines - raw < 0) {
-      problem = `frame_lane_lines ${raw} does not fit: max_compiled_lines ${maxLines} less core_reserve_lines ${coreLines} leaves ${maxLines - coreLines}. No lane is applied; raise max_compiled_lines to at least ${coreLines + raw}.`;
-    } else {
-      lane = raw;
-    }
-  }
-  return { maxLines, coreLines, frameLaneLines: lane, specialistLines: maxLines - coreLines - lane, problem };
+export function moduleTokenCharge(module) {
+  const chars = Number(module?.chars_measured);
+  return Number.isFinite(chars) && chars > 0 ? chargeTokens(chars + 2) : 0;
 }
 
 /**
- * The line count the budget charges for a module.
+ * Rank the unprotected candidates for admission, most relevant first (R6).
  *
- * v13.57.0 (WORK-ORDER-2026-12-13-01 R5): a measured figure wins. Until this
- * release all three charges read `line_count_estimate || line_count || 20`, so
- * the hand-written estimate was tried before the measurement, and
- * hydrateLineCounts measured only the entries that stated no figure at all.
- * skill_consistency_audit C-I found the estimate drifting in 216 of the 229
- * modules that state it, up to 5.83 times the file (rapport-register-calibration:
- * 65 by estimate, 156 real lines).
+ * v13.59.0 (WORK-ORDER-2026-12-13-03 R6; Brian, 2026-12-13: "Earned, then
+ * total"): by the module's OWN layer-1 score (earned from its triggers),
+ * then by its total candidate score (earned plus anything inherited from
+ * another module's tag web, adjacency, dependency or linkage), then by
+ * candidate order. Until v13.59.0 there was no sort: candidates were admitted
+ * in candidate order (lexical, then tag web, adjacency, dependencies, learned
+ * linkages) while they fitted, so which survived was decided by fit, not
+ * relevance. Ranking by the total alone would put a module that inherited 5
+ * from a guaranteed module's tag web ahead of one that matched the
+ * instruction at 2 to 4; ranking by earned score first keeps the instruction's
+ * own matches ahead, as candidate order happened to. Pure.
  *
- * R8, the direction of that drift: the estimates under-count, so the total the
- * budget sees is smaller than the load it admits. The budget therefore crosses
- * its ceiling later than it should and demotes less often than it should. It is
- * permissive, not aggressive, and every verdict it gave about what fits was
- * optimistic. Measuring first makes the budget charge what is concatenated.
- *
- * Order: line_count_measured (hydrateLineCounts, from the file the compile
- * opens), then line_count, then line_count_estimate, then 20 for a module with
- * no readable file and no figure.
- *
- * @param {object|undefined} module A merged manifest entry.
- * @returns {number}
+ * @param {string[]} ids            Unprotected candidates, in candidate order.
+ * @param {Object<string, number>} earned  id -> own layer-1 score (absent: 0).
+ * @param {Object<string, number>} total   id -> candidate score.
+ * @returns {string[]}
  */
-export function budgetLines(module) {
-  return module?.line_count_measured || module?.line_count || module?.line_count_estimate || 20;
+export function rankForAdmission(ids, earned, total) {
+  const at = new Map(ids.map((id, i) => [id, i]));
+  return [...ids].sort((a, b) => ((earned[b] || 0) - (earned[a] || 0))
+    || ((total[b] || 0) - (total[a] || 0))
+    || (at.get(a) - at.get(b)));
 }
 
-function layer5Budget(manifest, finalCandidates, mandatorySet, highConfidenceSet, priorSet = new Set()) {
-  const budget = manifest.budget || {};
-  // v13.42.0: the frame lane is reserved out of the ceiling (resolveLineBudget).
-  const specialistBudget = resolveLineBudget(budget).specialistLines;
-
-  const moduleMap = {};
-  for (const m of (manifest.modules || [])) moduleMap[m.id] = m;
-
-  // Estimate line counts
-  let totalEstimate = 0;
-  const candidates = [...finalCandidates];
-
+/**
+ * Layer 6: the token ceiling (v13.59.0, WORK-ORDER-2026-12-13-03 Parts C, D).
+ *
+ * The only ceiling. CORE, PERSONALITY and the self-check (`fixed`) are charged
+ * first; the specialists' allowance is the ceiling less that. Protected
+ * candidates (always_load, mandatory: true or condition-mandatory, own
+ * layer-1 score at or above high_confidence, then the person prior) are
+ * admitted whatever they cost. The rest are admitted in rankForAdmission order
+ * while they fit, and a candidate that does not fit is demoted and the next
+ * one tried. No line figure is read: MANIFEST.json budget.max_compiled_lines,
+ * core_reserve_lines and frame_lane_lines are not read by any admission path
+ * from this release (R2, R5; P4: the comparison is deleted with the read).
+ *
+ * The returned order is the assembly order and is the order before v13.59.0:
+ * all candidates in candidate order when everything fits; otherwise the
+ * protected tiers, then the admitted rest in candidate order. Only the choice
+ * of which to demote is ranked.
+ *
+ * @returns {{ admitted: string[], demoted: Array<object>, used: number, allowance: number, fixed: number, protected: Object<string,string> }}
+ */
+export function layer5Budget({ candidates, moduleMap, mandatorySet, highConfidenceSet, priorSet = new Set(), alwaysLoadSet = new Set(), earned = {}, total = {}, cap, fixed = 0 }) {
+  const allowance = Math.max(0, cap - fixed);
+  const charge = (id) => (id === SELF_CHECK_ID ? 0 : moduleTokenCharge(moduleMap[id]));
+  const protectedRule = {};
   for (const id of candidates) {
-    const module = moduleMap[id];
-    totalEstimate += budgetLines(module);
+    if (alwaysLoadSet.has(id)) protectedRule[id] = 'always_load';
+    else if (mandatorySet.has(id)) protectedRule[id] = 'mandatory';
+    else if (highConfidenceSet.has(id)) protectedRule[id] = 'high_confidence';
+    else if (priorSet.has(id)) protectedRule[id] = 'person_prior';
   }
+  const totalCharge = candidates.reduce((n, id) => n + charge(id), 0);
+  if (totalCharge <= allowance) return { admitted: [...candidates], demoted: [], used: totalCharge, allowance, fixed, protected: protectedRule };
 
-  if (totalEstimate <= specialistBudget) return candidates;
-
-  // Over budget. Protected: mandatory and high-confidence (tier 1), then the
-  // person prior (tier 2). Every other candidate is admitted in candidate order
-  // (lexical, then tag web, adjacency, dependencies, learned linkages, as
-  // compileSkill builds the map) while it fits, and demoted when it does not.
-  // There is no sort by score and no demotion class. v13.51.0
-  // (WORK-ORDER-2026-12-02-04 D2, option (a)): MANIFEST.json budget.demotion_order
-  // is not read, and the assignment that suggested otherwise is deleted with the
-  // two comments that described a sort this function never performed.
-  const tier1     = candidates.filter(id => mandatorySet.has(id) || highConfidenceSet.has(id));
-  const tier2     = candidates.filter(id => !mandatorySet.has(id) && !highConfidenceSet.has(id) &&  priorSet.has(id));
-  const surviving = [...tier1, ...tier2];
-  const demotion  = candidates.filter(id => !mandatorySet.has(id) && !highConfidenceSet.has(id) && !priorSet.has(id));
-
-  let currentTotal = 0;
-  for (const id of surviving) {
-    const module = moduleMap[id];
-    currentTotal += budgetLines(module);
-  }
-
-  const result = [...surviving];
-  for (const id of demotion) {
-    const module = moduleMap[id];
-    const lineEst = budgetLines(module);
-    if (currentTotal + lineEst <= specialistBudget) {
-      result.push(id);
-      currentTotal += lineEst;
+  const tier1 = candidates.filter((id) => protectedRule[id] && protectedRule[id] !== 'person_prior');
+  const tier2 = candidates.filter((id) => protectedRule[id] === 'person_prior');
+  const rest = candidates.filter((id) => !protectedRule[id]);
+  let used = [...tier1, ...tier2].reduce((n, id) => n + charge(id), 0);
+  const keep = new Set();
+  const demoted = [];
+  for (const id of rankForAdmission(rest, earned, total)) {
+    const c = charge(id);
+    if (used + c <= allowance) {
+      keep.add(id);
+      used += c;
     } else {
-      log('info', `skill-modular: demoted ${id} (budget enforcement)`);
+      const d = { id, ceiling: 'tokens', score_earned: earned[id] || 0, score_total: total[id] || 0, charge_tokens: c, used_tokens: used, allowance_tokens: allowance };
+      demoted.push(d);
+      // R36: the reason in data, one line per module.
+      log('info', `skill-modular: demoted ${id} ${JSON.stringify(d)}`);
     }
   }
-
-  return result;
+  return { admitted: [...tier1, ...tier2, ...rest.filter((id) => keep.has(id))], demoted, used, allowance, fixed, protected: protectedRule };
 }
 
+/**
+ * Learned linkages. v13.59.0 (R30): returns the rules that fired as well as
+ * the modules they added, so the compile can write each fire to
+ * DISPATCH_RULES.json (recordLinkageFires). Until v13.59.0 a fire was logged
+ * and never counted, which is why every fire_count read 0.
+ *
+ * @returns {{ additions: string[], fired: Array<{ id: string, module: string }> }}
+ */
 function applyLearnedLinkages(dispatchRules, query, candidates) {
   const additions = [];
+  const fired = [];
   for (const rule of (dispatchRules.learned_linkages?.rules || [])) {
     if (rule.confidence < 0.3) continue; // below threshold, skip
     const queryLower = (query || '').toLowerCase();
     const triggered = (rule.trigger_patterns || []).some(p => queryLower.includes(p.toLowerCase()));
     if (triggered && !candidates.includes(rule.module_to_add)) {
       additions.push(rule.module_to_add);
+      fired.push({ id: rule.id, module: rule.module_to_add });
       log('info', `skill-modular: learned linkage fired: ${rule.id} -> ${rule.module_to_add}`);
     }
   }
-  return additions;
+  return { additions, fired };
 }
 
 /**
- * Measure every module's line count from its file, into `line_count_measured`.
+ * Measure every module's file, into `line_count_measured` and (v13.59.0)
+ * `chars_measured`.
+ *
+ * v13.59.0 (WORK-ORDER-2026-12-13-03 R2, R11): the token ceiling charges
+ * chars_measured (moduleTokenCharge); no line figure is charged, so
+ * line_count_measured is a measurement only. A module this cannot measure is
+ * charged nothing and is named in budget_fallbacks, because the compile cannot
+ * assemble a file it cannot read. The history below is v13.18.0 to v13.58.0,
+ * when the line budget charged these counts.
  *
  * v13.57.0 (WORK-ORDER-2026-12-13-01 R5): until this release only the modules
  * with no stated figure were measured, into `line_count`, and the budget read
@@ -739,8 +824,9 @@ export function hydrateLineCounts(manifest, paths) {
   // v13.57.0 (WORK-ORDER-2026-12-13-01 R5): every entry with a path is
   // measured, including the ones that state line_count_estimate or
   // line_count, and the measurement is written to line_count_measured, which
-  // budgetLines charges first. A stated figure is kept as written; it is only
-  // the budget's fallback now. The read is memoised by mtime and size
+  // the v13.57.0 to v13.58.0 line budget charged first (v13.59.0: the token
+  // ceiling charges chars_measured). A stated figure is kept as written and is
+  // not charged. The read is memoised by mtime and size
   // (cachedLineCount), so with the skill file cache enabled (the default) a
   // compile after the first costs a stat per module, not a read.
   for (const m of (manifest && manifest.modules) || []) {
@@ -755,6 +841,9 @@ export function hydrateLineCounts(manifest, paths) {
         const count = cachedLineCount(modulePath, countLines);
         if (count > 0) {
           m.line_count_measured = count;
+          // v13.59.0 (R2, R11): the characters the token ceiling charges, from
+          // the same cached read (cachedLineCount reads through cachedReadFile).
+          m.chars_measured = cachedReadFile(modulePath).length;
           measured += 1;
         } else {
           // NOT written as 0. A zero-cost module is always selectable, so the
@@ -784,47 +873,60 @@ export function hydrateLineCounts(manifest, paths) {
 }
 
 /**
- * Which figure budgetLines charges for a module, by name. Pure.
+ * The candidates the ceiling charged nothing because their file was not
+ * measured: one entry each, with why (v13.58.0 R4, re-based on tokens in
+ * v13.59.0). Such a module is not assembled either. Pure.
  *
- * v13.58.0 (WORK-ORDER-2026-12-13-02 R4): a module whose file could not be
- * measured is charged its stated line_count, else its line_count_estimate,
- * else 20. line_count_estimate is the field skill_consistency_audit C-I
- * finds wrong in 216 of 229 modules that state it, so a charge that falls to
- * it is named in the compile's answer (budget_fallbacks), not only in a log
- * line.
- *
- * @param {object|undefined} module
- * @returns {'measured'|'line_count'|'line_count_estimate'|'default'}
- */
-export function budgetBasis(module) {
-  if (module?.line_count_measured) return 'measured';
-  if (module?.line_count) return 'line_count';
-  if (module?.line_count_estimate) return 'line_count_estimate';
-  return 'default';
-}
-
-/**
- * The charges in this compile's budget that did not come from a measured
- * file: one entry per candidate, naming the figure charged, the field it came
- * from, and why the file was not measured. Pure.
- *
- * @param {string[]} candidateIds  Every candidate the budget charged.
+ * @param {string[]} candidateIds
  * @param {object} moduleMap       id -> merged manifest entry.
  * @param {Array<{id:string, why:string}>} unmeasuredDetail  hydrateLineCounts().unmeasuredDetail.
- * @returns {Array<{id:string, basis:string, charged_lines:number, why:string}>}
+ * @returns {Array<{id:string, charged_tokens:number, why:string}>}
  */
 export function budgetFallbacks(candidateIds, moduleMap, unmeasuredDetail = []) {
   const whyOf = new Map();
   for (const u of unmeasuredDetail) if (u && u.id && !whyOf.has(u.id)) whyOf.set(u.id, u.why);
   const out = [];
   for (const id of candidateIds) {
+    if (id === SELF_CHECK_ID) continue;
     const m = moduleMap[id];
-    const basis = budgetBasis(m);
-    if (basis === 'measured') continue;
-    out.push({ id, basis, charged_lines: budgetLines(m),
-      why: whyOf.get(id) || (m && m.path ? 'not measured' : 'no path in the registration') });
+    if (moduleTokenCharge(m) > 0) continue;
+    out.push({ id, charged_tokens: 0,
+      why: whyOf.get(id) || (m && m.path ? 'not measured' : (m ? 'no path in the registration' : 'not registered in the merged manifest')) });
   }
   return out;
+}
+
+/**
+ * The scored text, its length and its sha256 (R25, amendment 2 R39). This is
+ * exactly what layer1Score matches triggers against: the query and the
+ * context hint joined by one space. Pure.
+ *
+ * @param {string} query
+ * @param {string} contextHint
+ * @returns {{ chars: number, sha256: string, query_chars: number, context_hint_chars: number }}
+ */
+export function scoredTextOf(query, contextHint) {
+  const text = `${query || ''} ${contextHint || ''}`;
+  return { chars: text.length, sha256: createHash('sha256').update(text, 'utf8').digest('hex'), query_chars: String(query || '').length, context_hint_chars: String(contextHint || '').length };
+}
+
+/**
+ * The admitting layer, by the dispatcher's own layer numbering (amendment 2
+ * R39): layer0 the guaranteed set (always_load, mandatory: true, or
+ * condition-mandatory), layer1 a lexical match on the module's own triggers,
+ * person_prior, layer2 tag web, layer3 adjacency, layer4 dependencies,
+ * learned_linkage. A module more than one layer reached is reported at the
+ * first in that order. Pure.
+ */
+function admittingLayerOf(id, sets) {
+  if (sets.mandatory.has(id)) return 'layer0';
+  if (Object.prototype.hasOwnProperty.call(sets.lexical, id)) return 'layer1';
+  if (sets.prior.has(id)) return 'person_prior';
+  if (Object.prototype.hasOwnProperty.call(sets.layer2, id)) return 'layer2';
+  if (Object.prototype.hasOwnProperty.call(sets.layer3, id)) return 'layer3';
+  if (Object.prototype.hasOwnProperty.call(sets.layer4, id)) return 'layer4';
+  if (sets.learned.has(id)) return 'learned_linkage';
+  return 'other';
 }
 
 function compileSkill(query, contextHint, paths, personPrior = null, moduleAccessLevel = 'full') {
@@ -838,15 +940,20 @@ function compileSkill(query, contextHint, paths, personPrior = null, moduleAcces
   const merged = loadMergedManifest(paths, readJsonFile);
   const manifest = merged.manifest;
 
+  // v13.59.0: lines and characters measured from every module's file; the
+  // token ceiling charges the characters.
   const lineCounts = hydrateLineCounts(manifest, paths);
 
   const dispatchRules = readJsonFile(paths.dispatchRulesFile, { layer0_mandatory: { rules: [] }, learned_linkages: { rules: [] } });
+  // v13.59.0 (R31, R32, amendment 2 R38): every top-level key no code reads.
+  const dispatchRulesUnread = Object.keys(dispatchRules).filter((k) => !DISPATCH_RULES_READ_KEYS.includes(k)).sort();
 
   // v12.21.0: fragment dispatch_rules feed learned linkages IN MEMORY for this
   // compile (flattened to the string-array trigger_patterns shape that
   // applyLearnedLinkages consumes — the fragment's object shape would silently
   // never fire). DISPATCH_RULES.json on disk is not modified; fragments remain
   // the single source of truth for their own rules.
+  const fragmentRuleIds = new Set();
   if (merged.fragmentLinkages.length) {
     if (!dispatchRules.learned_linkages) dispatchRules.learned_linkages = { rules: [] };
     if (!Array.isArray(dispatchRules.learned_linkages.rules)) dispatchRules.learned_linkages.rules = [];
@@ -854,6 +961,7 @@ function compileSkill(query, contextHint, paths, personPrior = null, moduleAcces
     const newLinkages = merged.fragmentLinkages.filter(r => !existingRuleIds.has(r.id));
     if (newLinkages.length) {
       dispatchRules.learned_linkages.rules = [...dispatchRules.learned_linkages.rules, ...newLinkages];
+      for (const r of newLinkages) fragmentRuleIds.add(r.id);
       log('info', `compileSkill: ${newLinkages.length} fragment dispatch rule(s) active: ${newLinkages.map(r => r.id).join(', ')}`);
     }
   }
@@ -861,9 +969,11 @@ function compileSkill(query, contextHint, paths, personPrior = null, moduleAcces
   // Read CORE
   const core = existsSync(paths.coreFile) ? cachedReadFile(paths.coreFile) : '';
 
-  // Detect trigger conditions
+  // Detect trigger conditions. v13.59.0 (R31): the line names what was tested
+  // and against what. There is no session-type detector.
   const conditions = detectTriggerConditions(query);
-  log('info', `skill-modular: conditions detected: ${conditions.join(', ') || 'none'}`);
+  log('info', `skill-modular: conditions detected: ${conditions.join(', ') || 'none'} (tested against the query, ${String(query || '').length} characters: `
+    + `${TRIGGER_CONDITIONS.join(', ')}; no session-type detector exists, and DISPATCH_RULES.json session_type_profiles is read by no code)`);
 
   // Person prior boosting set
   const priorBoostSet   = personPrior?.boostSet    || new Set();
@@ -883,64 +993,91 @@ function compileSkill(query, contextHint, paths, personPrior = null, moduleAcces
 
   // Add mandatory to candidate map
   for (const id of mandatorySet) {
-    candidateMap[id] = Math.max(candidateMap[id] || 0, 10);
+    candidateMap[id] = Math.max(candidateMap[id] || 0, DISPATCH_CONSTANTS.guaranteed_seed);
   }
 
   // Layer 0 injection: apply person prior AFTER lexical scoring.
   // Override check: zero overlap with lexical candidates suppresses prior.
+  // v13.59.0 (C10): what was injected is reported on the one Layer 0 line.
   const priorCfg      = dispatchRules.person_prior_config || {};
   const priorOverride = checkPriorOverride(priorCfg, priorModuleList, layer1Scores);
   const activePriorSet = priorOverride ? new Set() : priorBoostSet;
+  const injectedPrior = new Set();
 
   if (priorActive && !priorOverride) {
     for (const id of activePriorSet) {
       if (!mandatorySet.has(id)) {
-        candidateMap[id] = Math.max(candidateMap[id] || 0, 3.0); // prior score: above tag-web, below mandatory
+        candidateMap[id] = Math.max(candidateMap[id] || 0, DISPATCH_CONSTANTS.person_prior_score); // above tag-web, below mandatory
+        injectedPrior.add(id);
       }
     }
-    log('info', `skill-modular: layer0 prior injected: ${priorModuleList.join(', ')}`);
   }
 
-  // Layer 3 - tag web
-  const layer2 = layer2TagWeb(manifest, candidateMap);
+  // Layer 3 - tag web. v13.59.0 (amendment 2 R39): each arrival's sources recorded.
+  const tagSources = {};
+  const layer2 = layer2TagWeb(manifest, candidateMap, tagSources);
   for (const [id, score] of Object.entries(layer2)) {
     candidateMap[id] = Math.max(candidateMap[id] || 0, score);
   }
 
   // Layer 4 - adjacency
-  const layer3 = layer3Adjacency(manifest, Object.keys(candidateMap));
+  const adjacencySources = {};
+  const layer3 = layer3Adjacency(manifest, Object.keys(candidateMap), adjacencySources);
   for (const [id, score] of Object.entries(layer3)) {
     candidateMap[id] = Math.max(candidateMap[id] || 0, score);
   }
 
   // Layer 5 - dependencies
-  const layer4 = layer4Dependencies(manifest, candidateMap);
+  const dependencySources = {};
+  const layer4 = layer4Dependencies(manifest, candidateMap, dependencySources);
   for (const [id, score] of Object.entries(layer4)) {
     candidateMap[id] = Math.max(candidateMap[id] || 0, score);
   }
 
   // Apply learned linkages
-  const learnedAdditions = applyLearnedLinkages(dispatchRules, query, Object.keys(candidateMap));
+  const learned = applyLearnedLinkages(dispatchRules, query, Object.keys(candidateMap));
+  const learnedAdditions = learned.additions;
   for (const id of learnedAdditions) {
-    candidateMap[id] = Math.max(candidateMap[id] || 0, 0.5);
+    candidateMap[id] = Math.max(candidateMap[id] || 0, DISPATCH_CONSTANTS.learned_linkage_score);
   }
+  const linkagesFired = learned.fired.map((f) => ({ ...f, source: fragmentRuleIds.has(f.id) ? 'fragment' : 'file' }));
 
-  // Layer 6 - budget enforcement (prior-boosted = tier-2 protected)
-  const allCandidates = Object.keys(candidateMap);
-  let survivingIds = layer5Budget(manifest, allCandidates, mandatorySet, highConfidenceSet, activePriorSet);
-  // v13.39.0 (H-7, H-8): observation only. What the budget demoted is recorded
-  // so the report can name it; the selection itself is not touched.
-  const budgetSurvivors = [...survivingIds];
-
-  // v13.51.0 (WORK-ORDER-2026-12-02-04 D1): declared here, before the access
-  // filter below reads it. It was declared after the filter, so every standard
-  // and restricted compile threw "Cannot access 'moduleMap' before
-  // initialization"; full compiles skip the filter and never read it there.
-  // Same declaration and loop, moved; no selection logic changed.
+  // v13.51.0 (WORK-ORDER-2026-12-02-04 D1): declared before the access filter
+  // reads it. v13.59.0: also before the budget, which charges from it.
   const moduleMap = {};
   for (const m of (manifest.modules || [])) moduleMap[m.id] = m;
-  // v13.58.0 (WORK-ORDER-2026-12-13-02 R4): every charge that did not come
-  // from a measured file, named for the answer.
+  const alwaysLoadIds = (manifest.modules || []).filter(m => m && m.always_load).map(m => m.id);
+  const alwaysLoadSet = new Set(alwaysLoadIds);
+
+  // v13.59.0 (R11, C5): the fixed part of every compile, charged first. Read
+  // here (cached) so the specialists' allowance is known before the budget.
+  // Read PERSONALITY.md and inject immediately after CORE so observed interaction
+  // texture is active for every session. Placed before modules so personality context
+  // frames how specialist knowledge is applied.
+  const personalityContent = existsSync(paths.personalityFile)
+    ? cachedReadFile(paths.personalityFile).trim()
+    : '';
+  const selfCheckPath = moduleMap[SELF_CHECK_ID] ? resolveModulePath(SELF_CHECK_ID, { paths, manifest }).resolved_path_absolute : null;
+  const selfCheckText = selfCheckPath && existsSync(selfCheckPath) ? '\n\n' + cachedReadFile(selfCheckPath) : '';
+  const fixedAssembly = [measurePart('CORE', 'core', core, 'CORE.md')];
+  if (personalityContent) fixedAssembly.push(measurePart('PERSONALITY', 'personality', '\n\n' + personalityContent, 'PERSONALITY.md'));
+  const selfCheckPart = selfCheckText ? measurePart(SELF_CHECK_ID, 'self_check', selfCheckText, moduleMap[SELF_CHECK_ID].path) : null;
+  const fixedTokens = [...fixedAssembly, ...(selfCheckPart ? [selfCheckPart] : [])].reduce((n, p) => n + p.tokens_charged, 0);
+  const tokenCap = compileTokenCap(manifest);
+
+  // Layer 6 - the token ceiling (prior-boosted = tier-2 protected). R6: the
+  // unprotected are ranked by own score, then total.
+  const allCandidates = Object.keys(candidateMap);
+  const earned = Object.fromEntries(Object.entries(layer1Scores).map(([id, v]) => [id, v.score]));
+  const budget = layer5Budget({
+    candidates: allCandidates, moduleMap, mandatorySet, highConfidenceSet, priorSet: activePriorSet, alwaysLoadSet,
+    earned, total: candidateMap, cap: tokenCap.cap, fixed: fixedTokens,
+  });
+  let survivingIds = budget.admitted;
+  const budgetSurvivors = [...survivingIds];
+  const demotedSet = new Set(budget.demoted.map((d) => d.id));
+  // v13.58.0 (WORK-ORDER-2026-12-13-02 R4; v13.59.0 on tokens): candidates
+  // charged nothing because their file was not measured.
   const fallbacks = budgetFallbacks(allCandidates, moduleMap, lineCounts.unmeasuredDetail);
 
   // -----------------------------------------------------------------------
@@ -979,9 +1116,8 @@ function compileSkill(query, contextHint, paths, personPrior = null, moduleAcces
       'modules/tutor/',
       'modules/ifa-arc/',
     ];
-    const selfCheckId = 'meta-self-check';
     survivingIds = survivingIds.filter(id => {
-      if (id === selfCheckId) return true; // never filter self-check
+      if (id === SELF_CHECK_ID) return true; // never filter self-check
       const module = moduleMap[id];
       if (!module || !module.path) return true; // no path info — keep
       const p = module.path.toLowerCase();
@@ -998,19 +1134,9 @@ function compileSkill(query, contextHint, paths, personPrior = null, moduleAcces
 
 
   // Separate meta-self-check (always last)
-  const selfCheckId = 'meta-self-check';
-  const orderedIds = survivingIds.filter(id => id !== selfCheckId);
+  const orderedIds = survivingIds.filter(id => id !== SELF_CHECK_ID);
 
   log('info', `skill-modular: compiled ${orderedIds.length + 1} modules (+ CORE + meta-self-check)`);
-
-  // Concatenate modules in order (moduleMap is declared above the access filter, v13.51.0 D1)
-
-  // Read PERSONALITY.md and inject immediately after CORE so observed interaction
-  // texture is active for every session. Placed before modules so personality context
-  // frames how specialist knowledge is applied.
-  const personalityContent = existsSync(paths.personalityFile)
-    ? cachedReadFile(paths.personalityFile).trim()
-    : '';
 
   const parts = personalityContent
     ? [core, '\n\n' + personalityContent]
@@ -1019,9 +1145,9 @@ function compileSkill(query, contextHint, paths, personPrior = null, moduleAcces
   // v13.39.0 (H-7): every part is measured as it is appended, so body sizes
   // are counted at assembly and the occupancy total is the sum of what was
   // actually concatenated. Observation only: nothing here changes selection
-  // or content.
-  const assembly = [measurePart('CORE', 'core', core, 'CORE.md')];
-  if (personalityContent) assembly.push(measurePart('PERSONALITY', 'personality', '\n\n' + personalityContent, 'PERSONALITY.md'));
+  // or content. v13.59.0: the self-check is measured too (it was appended and
+  // never counted).
+  const assembly = [...fixedAssembly];
 
   // Load non-self-check modules
   //
@@ -1051,26 +1177,21 @@ function compileSkill(query, contextHint, paths, personPrior = null, moduleAcces
   }
 
   // Always append self-check last
-  if (moduleMap[selfCheckId]) {
-    const selfCheckPath = resolveModulePath(selfCheckId, { paths, manifest }).resolved_path_absolute;
-    if (selfCheckPath && existsSync(selfCheckPath)) {
-      parts.push('\n\n' + cachedReadFile(selfCheckPath));
-    }
+  if (selfCheckPart) {
+    parts.push(selfCheckText);
+    assembly.push(selfCheckPart);
   }
 
   const compiled = parts.join('');
   const priorLoaded = priorModuleList.filter(id => survivingIds.includes(id));
   const priorCut    = priorModuleList.filter(id => !survivingIds.includes(id));
-  if (priorCut.length > 0) log('info', `skill-modular: prior modules cut by budget: ${priorCut.join(', ')}`);
   // v13.39.0 (H-8): the tier that admitted each loaded module, in a fixed
   // precedence, read from the sets the layers above already computed. Nothing
   // below feeds back into selection.
-  const alwaysLoadIds = (manifest.modules || []).filter(m => m && m.always_load).map(m => m.id);
-  const alwaysLoadSet = new Set(alwaysLoadIds);
   const lexicalSet = new Set(Object.keys(layer1Scores));
   const learnedSet = new Set(learnedAdditions);
   const tierOf = (id) => {
-    if (id === selfCheckId) return 'self_check';
+    if (id === SELF_CHECK_ID) return 'self_check';
     if (alwaysLoadSet.has(id)) return 'always_load';
     if (mandatorySet.has(id)) return 'mandatory';
     if (highConfidenceSet.has(id)) return 'high_confidence';
@@ -1082,30 +1203,63 @@ function compileSkill(query, contextHint, paths, personPrior = null, moduleAcces
     if (learnedSet.has(id)) return 'learned_linkage';
     return 'other';
   };
-  const budgetSet = new Set(budgetSurvivors);
   const survivingSet = new Set(survivingIds);
-  const budget = manifest.budget || {};
-  // v13.42.0: the lane and the allowance it leaves are reported only when a
-  // lane is set or refused, so a manifest without one reports exactly what it
-  // did before.
-  const lineBudget = resolveLineBudget(budget);
-  if (lineBudget.problem) log('warn', `skill-modular: ${lineBudget.problem}`);
+  const assembledSet = new Set(assembly.filter((p) => p.role === 'module').map((p) => p.id));
 
-  // v13.56.0 (WORK-ORDER-2026-12-12-06 R7): the protected set and what it
-  // costs. layer5Budget never demotes tier 1, so when the protected set alone
-  // exceeds a ceiling the compile proceeds and loads all of it; this reports
-  // the aggregate as a measurement. It never refuses and never truncates.
+  // v13.56.0 (WORK-ORDER-2026-12-12-06 R7; v13.59.0 on tokens): the protected
+  // set and what it costs. layer5Budget never demotes it, so when it alone
+  // exceeds the allowance the compile loads all of it and reports the overage.
   const protectedSet = protectedSetReport({
-    mandatorySet, survivingSet: new Set(survivingIds), orderedIds, notAssembled, assembly, assembledBytes,
-    moduleMap, lineBudget, tokenCap: compileTokenCap(manifest),
+    mandatorySet, survivingSet, orderedIds, notAssembled, assembly, assembledBytes,
+    moduleMap, tokenCap, fixedTokens,
   });
-  if (protectedSet.over_line_ceiling || protectedSet.over_token_cap) {
+  if (protectedSet.over_allowance) {
     log('info', `skill-modular: ${protectedSet.note}`);
   }
 
+  // v13.59.0 (amendment 2 R39, Part F4): one record per candidate. Measurement
+  // only: nothing below feeds back into selection.
+  const reachable = new Set();
+  for (const id of allCandidates) {
+    const adj = moduleMap[id]?.adjacency || {};
+    for (const t of [...(adj.co_load || []), ...(adj.weak_co_load || [])]) if (t !== id) reachable.add(t);
+  }
+  const promptPrior = new Set(priorActive && !priorOverride ? [...activePriorSet] : []);
+  const layerSets = { mandatory: mandatorySet, lexical: layer1Scores, prior: promptPrior, layer2, layer3, layer4, learned: learnedSet };
+  const learnedFrom = Object.fromEntries(learned.fired.map((f) => [f.module, f.id]));
+  const admitted = allCandidates.map((id) => {
+    const scoreEarned = earned[id] || 0;
+    const scoreTotal = Math.round((candidateMap[id] || 0) * 1000) / 1000;
+    const contributors = [];
+    if (mandatorySet.has(id)) contributors.push({ from: 'guaranteed_seed', layer: 'layer0', contribution: DISPATCH_CONSTANTS.guaranteed_seed });
+    if (injectedPrior.has(id)) contributors.push({ from: 'person_prior', layer: 'person_prior', contribution: DISPATCH_CONSTANTS.person_prior_score });
+    for (const e of tagSources[id] || []) contributors.push({ from: e.from, layer: 'layer2', contribution: e.contribution });
+    for (const e of adjacencySources[id] || []) contributors.push({ from: e.from, layer: 'layer3', kind: e.kind, contribution: e.contribution });
+    for (const e of dependencySources[id] || []) contributors.push({ from: e.from, layer: 'layer4', contribution: e.contribution });
+    if (learnedFrom[id]) contributors.push({ from: learnedFrom[id], layer: 'learned_linkage', contribution: DISPATCH_CONSTANTS.learned_linkage_score });
+    const rule = budget.protected[id] || null;
+    return {
+      module_id: id,
+      score_total: scoreTotal,
+      score_earned: scoreEarned,
+      score_inherited: { amount: Math.max(0, Math.round((scoreTotal - scoreEarned) * 1000) / 1000), contributors },
+      admitting_layer: admittingLayerOf(id, layerSets),
+      protected: Boolean(rule),
+      protection_rule: rule,
+      reachable_via_co_load: reachable.has(id),
+      tag_web_sources: (tagSources[id] || []).map((e) => ({ id: e.from, contribution: e.contribution })),
+      demoted: demotedSet.has(id),
+      loaded: id === SELF_CHECK_ID ? Boolean(selfCheckPart) : assembledSet.has(id),
+    };
+  });
+  // The Part F4 query, from the records alone: tag-web arrivals with no earned
+  // score and a total at or above the protection threshold.
+  const f4 = admitted.filter((r) => r.admitting_layer === 'layer2' && r.score_earned === 0 && r.score_total >= DISPATCH_CONSTANTS.high_confidence);
+  const protectedTotal = admitted.filter((r) => r.protected).length;
+
   return {
     compiled,
-    modules_loaded:          [...orderedIds, selfCheckId],
+    modules_loaded:          [...orderedIds, SELF_CHECK_ID],
     conditions_detected:     conditions,
     line_count:              countLines(compiled),
     specialist_count:        orderedIds.length,
@@ -1113,52 +1267,63 @@ function compileSkill(query, contextHint, paths, personPrior = null, moduleAcces
     person_prior_overridden: priorOverride || false,
     // v13.39.0 (H-7, H-8): additive, observation-only fields.
     assembly,
-    selection:               [...orderedIds, selfCheckId].map(id => ({ id, tier: tierOf(id) })),
+    selection:               [...orderedIds, SELF_CHECK_ID].map(id => ({ id, tier: tierOf(id) })),
     always_load:             alwaysLoadIds.filter(id => survivingSet.has(id)),
-    demoted_by_budget:       allCandidates.filter(id => !budgetSet.has(id)),
+    demoted_by_budget:       allCandidates.filter(id => demotedSet.has(id)),
+    demotions:               budget.demoted,
     filtered_by_access:      budgetSurvivors.filter(id => !survivingSet.has(id)),
-    line_budget:             {
-      max_lines: lineBudget.maxLines, core_reserve_lines: lineBudget.coreLines,
-      ...(lineBudget.frameLaneLines > 0 ? { frame_lane_lines: lineBudget.frameLaneLines, specialist_lines: lineBudget.specialistLines } : {}),
-      ...(lineBudget.problem ? { frame_lane_problem: lineBudget.problem } : {}),
-    },
-    token_cap:               compileTokenCap(manifest),
+    token_cap:               tokenCap,
+    token_ceiling:           { cap: tokenCap.cap, fixed_tokens: budget.fixed, specialist_allowance_tokens: budget.allowance, specialists_charged_tokens: budget.used },
     person_prior_cut:        priorCut,
     protected_set:           protectedSet,
-    // v13.58.0 (WORK-ORDER-2026-12-13-02 R4).
+    // v13.58.0 (WORK-ORDER-2026-12-13-02 R4; v13.59.0 on tokens).
     budget_fallbacks:        fallbacks,
+    // v13.59.0 (amendment 2 R39, Part F4; R25, R30, R31, R32).
+    selection_record: {
+      scored_text:            scoredTextOf(query, contextHint),
+      constants_as_read:      { ...DISPATCH_CONSTANTS },
+      dispatch_rules_unread:  dispatchRulesUnread,
+      guaranteed_count:       [...mandatorySet].filter((id) => moduleMap[id]).length,
+      high_confidence_count:  highConfidenceSet.size,
+      protected_count:        protectedTotal,
+      admitted,
+      f4_query: {
+        rule: `admitting_layer layer2, score_earned 0, score_total >= ${DISPATCH_CONSTANTS.high_confidence}`,
+        count: f4.length,
+        protected_among_them: f4.filter((r) => r.protected).length,
+        protected_total: protectedTotal,
+        ids: f4.map((r) => r.module_id),
+      },
+    },
+    linkages_fired:          linkagesFired,
   };
 }
 
 /**
- * v13.56.0 (WORK-ORDER-2026-12-12-06 R7): the protected set's measured size
- * against the ceilings in force. Pure, from what the compile already holds.
+ * v13.56.0 (WORK-ORDER-2026-12-12-06 R7; v13.59.0 on tokens): the protected
+ * set's measured size against the ceiling. Pure, from what the compile already
+ * holds.
  *
- * Bytes are the module files as read; tokens are the compile's assembly
- * estimate (measurePart, ceil(chars / 4)) for the same parts; lines are
- * counted in the assembled text. The line ceiling is the dispatcher's
- * specialist allowance, compared against what budgetLines charges (from
- * v13.57.0 the measured count wherever a file exists), reported as
- * lines_budgeted beside the measured lines. `summary` states the figure with
- * its population in one sentence (WORK-ORDER-2026-12-13-01 R7).
+ * Bytes are the module files as read; tokens are charged on DeepSeek's ratio
+ * (tokens_charged) and also given on ceil(chars / 4) (tokens_est), for the
+ * same parts; lines are counted in the assembled text and charged nothing.
+ * `summary` states the figure with its population in one sentence
+ * (WORK-ORDER-2026-12-13-01 R7).
  *
  * @returns {object}
  */
-export function protectedSetReport({ mandatorySet, survivingSet, orderedIds, notAssembled = [], assembly, assembledBytes, moduleMap, lineBudget, tokenCap }) {
-  // meta-self-check is appended separately on every compile and measured
-  // nowhere in the assembly, so it is outside this report (as in C-E).
-  const ids = [...mandatorySet].filter((id) => moduleMap[id] && id !== 'meta-self-check').sort();
+export function protectedSetReport({ mandatorySet, survivingSet, orderedIds, notAssembled = [], assembly, assembledBytes, moduleMap, tokenCap, fixedTokens = 0 }) {
+  // meta-self-check is appended separately on every compile and charged with
+  // CORE, so it is outside this report (as in C-E).
+  const ids = [...mandatorySet].filter((id) => moduleMap[id] && id !== SELF_CHECK_ID).sort();
   const loaded = ids.filter((id) => orderedIds.includes(id) && !notAssembled.includes(id));
   const parts = assembly.filter((p) => p.role === 'module' && loaded.includes(p.id));
   const bytes = loaded.reduce((n, id) => n + (assembledBytes[id] || 0), 0);
-  const tokens = parts.reduce((n, p) => n + p.tokens_est, 0);
+  const tokensQuarter = parts.reduce((n, p) => n + p.tokens_est, 0);
+  const tokensCharged = parts.reduce((n, p) => n + p.tokens_charged, 0);
   const linesMeasured = parts.reduce((n, p) => n + p.lines, 0);
-  // v13.57.0 (WORK-ORDER-2026-12-13-01 R5): the figure the budget charges,
-  // which is the measured line count wherever a file was measured.
-  const linesBudgeted = ids.reduce((n, id) => n + budgetLines(moduleMap[id]), 0);
-  const ceilingLines = lineBudget.specialistLines;
-  const overLines = linesBudgeted > ceilingLines;
-  const overTokens = tokens > tokenCap.cap;
+  const allowance = Math.max(0, tokenCap.cap - fixedTokens);
+  const overAllowance = tokensCharged > allowance;
   // v13.57.0 (R7): the population, stated in the same sentence as the figure.
   const basisOf = (id) => {
     const m = moduleMap[id] || {};
@@ -1172,14 +1337,13 @@ export function protectedSetReport({ mandatorySet, survivingSet, orderedIds, not
     + `(${count('always_load')} always_load, ${count('mandatory')} mandatory: true only, ${count('both')} carrying both, `
     + `${count('rule')} admitted by mandatory_for_triggers or DISPATCH_RULES layer0; registrations merged from MANIFEST.json, `
     + `MANIFEST_APPEND.json and every fragment; meta-self-check and CORE.md excluded), of which ${loaded.length} loaded, measured from their files at `
-    + `${linesMeasured} lines, ${bytes} bytes and about ${tokens} estimated tokens.`;
-  const notes = [];
-  // v13.58.0 (WORK-ORDER-2026-12-13-02 R6): each note states the whole figure
-  // with its population (modules, measured lines, bytes, tokens), so neither
-  // can be quoted as a smaller number than the set it describes.
-  const whole = `${ids.length} modules, ${linesMeasured} lines measured in the assembly, ${bytes} bytes, about ${tokens} estimated tokens`;
-  if (overLines) notes.push(`the protected set (${whole}; ${linesBudgeted} lines as the budget charges them) exceeds the ${ceilingLines}-line specialist allowance by ${linesBudgeted - ceilingLines}; every protected module loaded`);
-  if (overTokens) notes.push(`the protected set (${whole}) exceeds the ${tokenCap.cap}-token cap by ${tokens - tokenCap.cap}; loaded whole`);
+    + `${linesMeasured} lines, ${bytes} bytes and ${tokensCharged} tokens charged on DeepSeek's ratio (${tokensQuarter} on ceil(chars / 4)).`;
+  // v13.58.0 (WORK-ORDER-2026-12-13-02 R6): the note states the whole figure
+  // with its population, so it cannot be quoted as a smaller number.
+  const whole = `${ids.length} modules, ${linesMeasured} lines, ${bytes} bytes, ${tokensCharged} tokens charged (${tokensQuarter} on ceil(chars / 4))`;
+  const note = overAllowance
+    ? `[compile] the protected set (${whole}) exceeds the ${allowance}-token specialist allowance (ceiling ${tokenCap.cap} less ${fixedTokens} for CORE, PERSONALITY and the self-check) by ${tokensCharged - allowance}; every protected module loaded`
+    : null;
   return {
     rule: 'always_load: true or mandatory: true on the registration, or admitted by mandatory_for_triggers / DISPATCH_RULES layer0 for this query',
     ids,
@@ -1188,19 +1352,101 @@ export function protectedSetReport({ mandatorySet, survivingSet, orderedIds, not
       id, why: notAssembled.includes(id) ? 'no file at the resolved path' : (survivingSet.has(id) ? 'not assembled' : 'removed by the module access filter'),
     })),
     bytes,
-    tokens_est: tokens,
+    tokens_charged: tokensCharged,
+    tokens_est: tokensQuarter,
     lines_measured: linesMeasured,
-    lines_budgeted: linesBudgeted,
     summary,
-    line_ceiling: { specialist_lines: ceilingLines, max_lines: lineBudget.maxLines, core_reserve_lines: lineBudget.coreLines },
-    over_line_ceiling: overLines,
-    overage_lines_budgeted: overLines ? linesBudgeted - ceilingLines : 0,
-    token_cap: tokenCap.cap,
-    token_cap_source: tokenCap.source,
-    over_token_cap: overTokens,
-    overage_tokens: overTokens ? tokens - tokenCap.cap : 0,
-    policy: 'Over a ceiling the compile proceeds and loads every protected module; it reports the overage and never refuses or truncates (WORK-ORDER-2026-12-12-06 R7).',
-    note: notes.length ? `[compile] ${notes.join('; ')}` : null,
+    token_ceiling: { cap: tokenCap.cap, cap_source: tokenCap.source, fixed_tokens: fixedTokens, specialist_allowance_tokens: allowance },
+    over_allowance: overAllowance,
+    overage_tokens: overAllowance ? tokensCharged - allowance : 0,
+    policy: 'Over the ceiling the compile proceeds and loads every protected module; it reports the overage and never refuses or truncates (WORK-ORDER-2026-12-12-06 R7).',
+    note,
+  };
+}
+
+/**
+ * R30: write each learned-linkage fire into DISPATCH_RULES.json: fire_count
+ * plus 1 and last_fired_at. Only rules that live in the file are written
+ * (a fragment's rules are merged in memory and are not the file's). Read from
+ * disk, not from the compile's merged copy. Never throws and never costs the
+ * compile: a failure is logged and returned. The confidence ladder is not
+ * moved: what makes a fire "successful" is not defined anywhere in code.
+ *
+ * @param {object} paths                getModularPaths().
+ * @param {Array<{id: string, module: string, source: string}>} fired
+ * @param {{ now?: Date, actor?: object|null }} [o]
+ * @returns {{ written: number, ids: string[], error?: string }}
+ */
+export function recordLinkageFires(paths, fired, { now = new Date(), actor = null } = {}) {
+  const fromFile = (fired || []).filter((f) => f && f.source === 'file');
+  if (!fromFile.length) return { written: 0, ids: [] };
+  try {
+    const before = fileDigest(paths.dispatchRulesFile);
+    const rules = JSON.parse(readFileSync(paths.dispatchRulesFile, 'utf8'));
+    const list = Array.isArray(rules?.learned_linkages?.rules) ? rules.learned_linkages.rules : [];
+    const ids = [];
+    for (const f of fromFile) {
+      const r = list.find((x) => x && x.id === f.id);
+      if (!r) continue;
+      r.fire_count = (Number(r.fire_count) || 0) + 1;
+      r.last_fired_at = now.toISOString();
+      ids.push(f.id);
+    }
+    if (!ids.length) return { written: 0, ids: [] };
+    const text = JSON.stringify(rules, null, 2);
+    writeFileSync(paths.dispatchRulesFile, text, 'utf8');
+    appendLedgerEntry({
+      file: paths.dispatchRulesFile, kind: 'skill_file', action: 'write', actor: actor || { kind: 'compile' },
+      reason: `learned linkage fire recorded: ${ids.join(', ')}`.slice(0, 1000), tool: 'skill_compile',
+      before, after: contentDigest(text),
+    });
+    invalidateSkillFile(paths.dispatchRulesFile);
+    log('info', `skill-modular: learned linkage fire(s) recorded in DISPATCH_RULES.json: ${ids.join(', ')}`);
+    return { written: ids.length, ids };
+  } catch (err) {
+    log('warn', `skill-modular: learned linkage fire(s) not recorded: ${err.message}`);
+    return { written: 0, ids: [], error: err.message };
+  }
+}
+
+/**
+ * The per-compile report lines (R33, R37, amendment 2 R39): one
+ * machine-readable line with every candidate's record, and one summary line.
+ * Pure: returns the two lines for the caller to log.
+ *
+ * @param {object} result     compileSkill's result.
+ * @param {object} occupancy  buildOccupancy's result.
+ * @param {object} prior      resolvePersonPrior's result.
+ * @param {'compile'|'recompile'} path
+ * @returns {{ admitted: string, summary: string, summaryObject: object }}
+ */
+export function compileReportLines(result, occupancy, prior, path = 'compile') {
+  const rec = result.selection_record;
+  const summaryObject = {
+    path,
+    ceiling_bound: result.demoted_by_budget.length ? 'tokens' : 'none',
+    tokens: {
+      cap: occupancy.cap, basis: 'ceil(chars × 0.3), DeepSeek', charged: occupancy.tokens_used, pct: occupancy.pct_of_cap,
+      quarter: occupancy.tokens_quarter, pct_quarter: occupancy.pct_of_cap_quarter,
+      fixed: result.token_ceiling.fixed_tokens, specialist_allowance: result.token_ceiling.specialist_allowance_tokens,
+    },
+    lines: { returned: result.line_count, enforced: false },
+    admitted_pool: rec.admitted.length,
+    loaded: result.specialist_count,
+    demoted: result.demoted_by_budget.length,
+    protected: rec.protected_count,
+    guaranteed: rec.guaranteed_count,
+    high_confidence: rec.high_confidence_count,
+    scored_text: rec.scored_text,
+    seed_as_read: rec.constants_as_read.guaranteed_seed,
+    f4_query: { count: rec.f4_query.count, protected_among_them: rec.f4_query.protected_among_them, protected_total: rec.f4_query.protected_total },
+    person_prior: prior ? prior.state : null,
+    dispatch_rules_unread: rec.dispatch_rules_unread,
+  };
+  return {
+    admitted: `[compile] admitted ${JSON.stringify({ path, scored_text: rec.scored_text, seed_as_read: rec.constants_as_read.guaranteed_seed, modules: rec.admitted })}`,
+    summary: `[compile] summary ${JSON.stringify(summaryObject)}`,
+    summaryObject,
   };
 }
 
@@ -1215,10 +1461,10 @@ export const skillCompileToolDefinition = {
     'query and context_hint. Runs the 6-layer dispatcher (person prior, mandatory, lexical, ' +
     'tag-web, adjacency, budget) and returns a compiled skill file in the same format as skill_read ' +
     'so the session stub needs no changes. Call at session start in place of skill_read when ' +
-    'SKILL_MODULAR_ENABLED=true. Pass person_name from profile_read result to activate Layer 0 ' +
-    'person-aware dispatching: modules with frequency >= threshold in that person\'s PROFILES.md ' +
-    'module_frequency table are boosted as a floor before lexical layers run. Works for any person ' +
-    'in PROFILES.md, not only Brian.',
+    'SKILL_MODULAR_ENABLED=true. Layer 0 person-aware dispatching reads the session user\'s module ' +
+    'frequency from the gateway (self_model module activations): modules at or above the frequency ' +
+    'threshold are boosted as a floor before lexical layers run. person_name labels the log line; ' +
+    'the session identity (tenant and user) selects the data. PROFILES.md is not read.',
   inputSchema: {
     type: 'object',
     properties: {
@@ -1232,7 +1478,7 @@ export const skillCompileToolDefinition = {
       },
       person_name: {
         type: 'string',
-        description: 'Name of the person from profile_read (e.g. "Brian" or "Mai"). Activates Layer 0 person-aware dispatch: modules with frequency >= threshold in that person\'s PROFILES.md module_frequency table are boosted into the compile as a prior floor. Optional but strongly recommended when profile_read has run. Omit for anonymous or unrecognised persons.',
+        description: 'Name of the person from profile_read (e.g. "Brian" or "Mai"). A label for the Layer 0 log line; Layer 0 reads module frequency for the session\'s tenant and user from the gateway, not from PROFILES.md. Optional.',
       },
       session_id: {
         type: 'string',
@@ -1344,13 +1590,33 @@ export const dispatchRuleAddToolDefinition = {
  *
  * @returns {string}
  */
-function priorOutcomeFor(personName, priorEnvEnabled, personPrior, result) {
-  if (!personName) return 'no_person';
-  if (!priorEnvEnabled) return 'disabled';
-  if (!personPrior.active) return 'no_data';
-  if (result.person_prior_overridden) return 'overridden';
-  if ((result.person_prior_cut || []).length) return 'active_partly_cut';
-  return 'active';
+function priorOutcomeFor(personPrior, result, personName = '') {
+  // v13.59.0 (Part E): from the Layer 0 state, mapped onto the closed set.
+  // As before v13.59.0, a call naming no person records no_person whatever
+  // else held; the session's identity now counts as naming one.
+  const S = PERSON_PRIOR_STATES;
+  if (!personName && !(personPrior.identity && personPrior.identity.userId)) return 'no_person';
+  switch (personPrior.state) {
+    case S.DISABLED_BY_ENV:
+    case S.DISABLED_BY_CONFIG: return 'disabled';
+    case S.NO_IDENTITY:
+    case S.GATEWAY_UNCONFIGURED: return 'no_person';
+    case S.ACTIVE:
+      if (result.person_prior_overridden) return 'overridden';
+      if ((result.person_prior_cut || []).length) return 'active_partly_cut';
+      return 'active';
+    case S.NO_ACTIVATIONS:
+    case S.BELOW_MIN_SESSIONS:
+    case S.NONE_OVER_THRESHOLD: return 'no_data';
+    default: return 'other';
+  }
+}
+
+/** Layer 0 for one compile or recompile call (v13.59.0, Part E). */
+async function layerZeroFor(paths, args, context) {
+  const priorEnvEnabled = process.env.AVA_PERSON_PRIOR_ENABLED !== 'false';
+  const dispatchRulesRaw = readJsonFile(paths.dispatchRulesFile, {});
+  return resolvePersonPrior({ priorEnvEnabled, priorConfig: dispatchRulesRaw.person_prior_config || {}, identity: resolveSessionIdentity(context, args) });
 }
 
 export async function handleSkillCompile(args, context = null) {
@@ -1376,40 +1642,38 @@ export async function handleSkillCompile(args, context = null) {
   const sessionId        = typeof args.session_id           === 'string' ? args.session_id                  : new Date().toISOString().slice(0, 10);
   const moduleAccessLevel = typeof args.module_access_level === 'string' ? args.module_access_level.trim()  : 'full';
 
-  // Layer 0: Person Prior - module frequency prior from PROFILES.md.
-  // Gated by AVA_PERSON_PRIOR_ENABLED env var (defaults to true).
-  const priorEnvEnabled  = process.env.AVA_PERSON_PRIOR_ENABLED !== 'false';
-  const dispatchRulesRaw = readJsonFile(paths.dispatchRulesFile, {});
-  const priorConfig      = dispatchRulesRaw.person_prior_config || {};
-  const identity         = resolveSessionIdentity(context, args);
-  const personPrior      = (priorEnvEnabled && personName)
-    ? await resolvePersonPrior(paths, personName, priorConfig, identity)
-    : { boostSet: new Set(), priorModules: [], active: false, source: 'none' };
-
-  if (!priorEnvEnabled) log('info', 'skill_compile: AVA_PERSON_PRIOR_ENABLED=false - Layer 0 skipped');
+  // Layer 0: Person Prior, from the gateway's module frequency for the
+  // session's tenant and user. v13.59.0 (Part E): PROFILES.md is not read.
+  const personPrior = await layerZeroFor(paths, args, context);
 
   try {
     const result = compileSkill(query, contextHint, paths, personPrior, moduleAccessLevel);
 
-    const priorNote = personPrior.active
-      ? `Person prior (${personName}): ${result.person_prior_modules?.length || 0}/${personPrior.priorModules.length} prior modules loaded${result.person_prior_overridden ? ' [overridden]' : ''}.`
-      : `Person prior: inactive (${personName ? 'no frequency data or below min_sessions' : 'no person_name supplied'}).`;
+    // v13.59.0 (C10): the one Layer 0 line, naming its state.
+    const priorNote = personPriorLine(personPrior, personName, { overridden: result.person_prior_overridden, loaded: result.person_prior_modules, cut: result.person_prior_cut });
+    log('info', priorNote);
+    log('info', `skill_compile: session ${sessionId}: ${result.specialist_count} specialists, ${result.line_count} lines.`);
 
-    log('info', `skill_compile: session ${sessionId}: ${result.specialist_count} specialists, ${result.line_count} lines. ${priorNote}`);
-
-    // v13.39.0 (H-7): tokens used against the cap, counted at assembly, with
-    // every part's size and the truncation policy. Observation only.
+    // v13.39.0 (H-7; v13.59.0 R8, R9): the ceiling, the estimator it is
+    // charged on, and both bases, counted at assembly.
     const occupancy = buildOccupancy({
-      parts: result.assembly, tokenCap: result.token_cap, lineBudget: result.line_budget,
-      lineCount: result.line_count, demoted: result.demoted_by_budget, filtered: result.filtered_by_access, path: 'compile',
+      parts: result.assembly, tokenCap: result.token_cap, lineCount: result.line_count,
+      demoted: result.demoted_by_budget, filtered: result.filtered_by_access, path: 'compile',
+      ceiling: { allowance: result.token_ceiling.specialist_allowance_tokens, fixed: result.token_ceiling.fixed_tokens },
     });
-    log('info', `skill_compile: occupancy ${occupancy.tokens_used}/${occupancy.cap} est. tokens (${occupancy.pct_of_cap}%), ${occupancy.modules.length} parts${occupancy.truncation.markers.length ? `; ${occupancy.truncation.markers.join(' ; ')}` : ''}`);
+    log('info', occupancyLine(occupancy));
+    const report = compileReportLines(result, occupancy, personPrior, 'compile');
+    log('info', report.admitted);
+    log('info', report.summary);
+
+    // v13.59.0 (R30): each learned-linkage fire is written. Never costs the compile.
+    const fires = recordLinkageFires(paths, result.linkages_fired, { actor: actorFrom(context) });
 
     // v13.39.0 (H-8): the selection record. Never allowed to cost the compile.
     recordSelection(paths.avaDir, {
       path: 'compile', sessionId, person: personName || null, conditions: result.conditions_detected,
       modules: result.selection, alwaysLoad: result.always_load,
-      prior: priorOutcomeFor(personName, priorEnvEnabled, personPrior, result),
+      prior: priorOutcomeFor(personPrior, result, personName),
     });
 
     return {
@@ -1426,7 +1690,9 @@ export async function handleSkillCompile(args, context = null) {
           person_prior_modules:    result.person_prior_modules   || [],
           person_prior_overridden: result.person_prior_overridden || false,
           person_prior_active:     personPrior.active,
-          note: `Modular compilation: ${result.specialist_count} specialists + CORE. Conditions: ${result.conditions_detected.join(', ') || 'none'}. ${priorNote}`,
+          // v13.59.0 (Part E, C10): the Layer 0 state by name.
+          person_prior_state:      personPrior.state,
+          note: `Modular compilation: ${result.specialist_count} specialists + CORE. Conditions: ${result.conditions_detected.join(', ') || 'none'}. ${priorNote.replace(/^skill-modular: /, '')}`,
           additions_count: 0,
           additions_content: '',
           additions_note: 'No pending additions in modular mode. Use skill_write_addition for IFA cycle additions to canonical SKILL.md.',
@@ -1436,8 +1702,15 @@ export async function handleSkillCompile(args, context = null) {
           // v13.58.0 (WORK-ORDER-2026-12-13-02 R4): charges that did not come
           // from a measured file, with the field each fell to and why.
           budget_fallbacks:        result.budget_fallbacks,
-          ...(result.budget_fallbacks.length ? { budget_fallback_note: `${result.budget_fallbacks.length} module(s) were charged without a measured file: `
-            + result.budget_fallbacks.map((f) => `${f.id} ${f.charged_lines} lines from ${f.basis} (${f.why})`).join('; ') } : {}),
+          ...(result.budget_fallbacks.length ? { budget_fallback_note: `${result.budget_fallbacks.length} module(s) were charged nothing because their file was not measured, and are not loaded: `
+            + result.budget_fallbacks.map((f) => `${f.id} (${f.why})`).join('; ') } : {}),
+          // v13.59.0 (R6, R36, amendment 2 R39, R30): the demotions with their
+          // data, the selection record, and the linkage fires written.
+          demotions:               result.demotions,
+          token_ceiling:           result.token_ceiling,
+          selection_record:        result.selection_record,
+          summary:                 report.summaryObject,
+          linkage_fires_recorded:  fires,
         }, null, 2),
       }],
     };
@@ -1797,14 +2070,8 @@ export async function handleSkillRecompile(args, context = null) {
     };
   }
 
-  // Layer 0: person prior (same as skill_compile)
-  const priorEnvEnabled  = process.env.AVA_PERSON_PRIOR_ENABLED !== 'false';
-  const dispatchRulesRaw = readJsonFile(paths.dispatchRulesFile, {});
-  const priorConfig      = dispatchRulesRaw.person_prior_config || {};
-  const identity         = resolveSessionIdentity(context, args);
-  const personPrior      = (priorEnvEnabled && personName)
-    ? await resolvePersonPrior(paths, personName, priorConfig, identity)
-    : { boostSet: new Set(), priorModules: [], active: false, source: 'none' };
+  // Layer 0: person prior (same as skill_compile; v13.59.0 Part E).
+  const personPrior = await layerZeroFor(paths, args, context);
 
   let result;
   try {
@@ -1820,6 +2087,19 @@ export async function handleSkillRecompile(args, context = null) {
     };
   }
 
+  // v13.59.0 (C10, R33, R37, R30): the same Layer 0 line, report lines and
+  // fire record as a compile.
+  log('info', personPriorLine(personPrior, personName, { overridden: result.person_prior_overridden, loaded: result.person_prior_modules, cut: result.person_prior_cut }));
+  const fullOccupancy = buildOccupancy({
+    parts: result.assembly, tokenCap: result.token_cap, lineCount: result.line_count,
+    demoted: result.demoted_by_budget, filtered: result.filtered_by_access, path: 'recompile',
+    ceiling: { allowance: result.token_ceiling.specialist_allowance_tokens, fixed: result.token_ceiling.fixed_tokens },
+  });
+  const report = compileReportLines(result, fullOccupancy, personPrior, 'recompile');
+  log('info', report.admitted);
+  log('info', report.summary);
+  recordLinkageFires(paths, result.linkages_fired, { actor: actorFrom(context) });
+
   // Compute delta: modules selected by dispatcher that are NOT already loaded
   const currentSet = new Set(currentModules);
   const newModules = result.modules_loaded.filter(id => !currentSet.has(id));
@@ -1832,7 +2112,7 @@ export async function handleSkillRecompile(args, context = null) {
     path: 'recompile', sessionId: typeof args.session_id === 'string' ? args.session_id : null,
     person: personName || null, conditions: result.conditions_detected,
     modules: result.selection, alwaysLoad: result.always_load,
-    prior: priorOutcomeFor(personName, priorEnvEnabled, personPrior, result),
+    prior: priorOutcomeFor(personPrior, result, personName),
     delta: newModules,
   });
 
@@ -1848,7 +2128,9 @@ export async function handleSkillRecompile(args, context = null) {
           all_selected_modules: result.modules_loaded,
           conditions_detected:  result.conditions_detected,
           // v13.39.0 (H-7): an empty delta still reports its occupancy.
-          occupancy:            buildOccupancy({ parts: [], tokenCap: result.token_cap, lineBudget: result.line_budget, lineCount: 0, demoted: result.demoted_by_budget, filtered: result.filtered_by_access, path: 'recompile' }),
+          occupancy:            buildOccupancy({ parts: [], tokenCap: result.token_cap, lineCount: 0, demoted: result.demoted_by_budget, filtered: result.filtered_by_access, path: 'recompile',
+            ceiling: { allowance: result.token_ceiling.specialist_allowance_tokens, fixed: result.token_ceiling.fixed_tokens } }),
+          summary:              report.summaryObject,
           note: 'All modules selected by the dispatcher for this topic are already loaded in the current session context. No additional content needed. Proceed with the current skill context.',
         }, null, 2),
       }],
@@ -1904,7 +2186,9 @@ export async function handleSkillRecompile(args, context = null) {
         conditions_detected:  result.conditions_detected,
         line_count:           countLines(deltaContent),
         // v13.39.0 (H-7): the delta's size against the cap, per module.
-        occupancy:            buildOccupancy({ parts: deltaAssembly, tokenCap: result.token_cap, lineBudget: result.line_budget, lineCount: countLines(deltaContent), demoted: result.demoted_by_budget, filtered: result.filtered_by_access, path: 'recompile' }),
+        occupancy:            buildOccupancy({ parts: deltaAssembly, tokenCap: result.token_cap, lineCount: countLines(deltaContent), demoted: result.demoted_by_budget, filtered: result.filtered_by_access, path: 'recompile',
+          ceiling: { allowance: result.token_ceiling.specialist_allowance_tokens, fixed: result.token_ceiling.fixed_tokens } }),
+        summary:              report.summaryObject,
         note: `Recompile delta: ${newModules.length} new module(s) loaded for the new topic. Append this content to your active session context. These modules supersede any conflicting guidance from modules loaded earlier this session.`,
       }, null, 2),
     }],

@@ -1,9 +1,13 @@
-// src/tools/profiles.js  v10.8.0
-// Two tools for Ava PROFILES.md management on Railway persistent volume.
+// src/tools/profiles.js  v10.8.0 (v13.59.0: Postgres only for reads)
+// Two profile tools. From claude-connector v13.59.0 (WORK-ORDER-2026-12-13-03
+// Part E) the profile is the gateway's Postgres row, and PROFILES.md on the
+// volume is an export written after a Postgres write: no code reads it as a
+// source. The file layout below is the export's.
 //
-// profile_read         - Read PROFILES.md at session start. Returns full content
-//                        plus a structured persons list with style signals for
-//                        session-start anomaly detection. Called after skill_read.
+// profile_read         - Read the stored profile at session start from the
+//                        gateway (POST /ti-tools/profile-read). Returns its
+//                        content plus the persons its sections name. Called
+//                        after skill_read.
 // profile_write_person - Write or update a specific person's full profile section.
 //                        Creates a new section if the person is not yet in the file.
 //                        Called after substantive turns when new profile-relevant
@@ -62,7 +66,7 @@
 //   Non-blocking push to POST /wp-json/ava-skill/v1/profiles after every
 //   profile_write_person call. Uses WP_SKILL_URL + WP_SKILL_KEY env vars.
 
-import { readFileSync, writeFileSync, existsSync, mkdirSync, statSync } from 'node:fs';
+import { readFileSync, writeFileSync, existsSync, mkdirSync } from 'node:fs';
 import { log } from '../utils/logger.js';
 import {
   resolveSessionIdentity,
@@ -247,21 +251,19 @@ export async function handleProfilesRestoreFromWp(body) {
 export const profileReadToolDefinition = {
   name: 'profile_read',
   description:
-    'Read PROFILES.md from Railway persistent volume at session start. ' +
-    'Returns the full profile content plus a structured persons list with ' +
-    'style_signals for each known person. ' +
-    'style_signals contains the Style anomaly baseline text used to compare ' +
-    'against the current session\'s interaction pattern. ' +
-    'Call this at session start immediately after skill_read. ' +
-    'If no profile file exists yet, returns an empty persons list and a note ' +
-    'to begin building the profile from this session.',
+    'Read the stored profile at session start from the gateway\'s Postgres store (this session\'s tenant ' +
+    'and user). Returns the profile content plus a structured persons list with style_signals for each ' +
+    'person its sections name. style_signals contains the Style anomaly baseline text used to compare ' +
+    'against the current session\'s interaction pattern. Call this at session start immediately after ' +
+    'skill_read. If no profile is stored, returns an empty persons list and a note to begin building it; ' +
+    'if it cannot be read, the note says why. PROFILES.md on the volume is not read.',
   inputSchema: {
     type: 'object',
     properties: {
       person_name: {
         type:        'string',
         description: 'Optional. If provided, returns only the section for this person. ' +
-                     'Omit to return the full file and all persons.',
+                     'Omit to return the whole profile and all persons.',
       },
     },
     required: [],
@@ -271,9 +273,9 @@ export const profileReadToolDefinition = {
 export const profileWritePersonToolDefinition = {
   name: 'profile_write_person',
   description:
-    'Write or update a specific person\'s profile section: in the gateway\'s Postgres profile when this ' +
-    'call has a tenant and user (then cached in PROFILES.md), otherwise in PROFILES.md on the Railway ' +
-    'persistent volume, and the answer says which (primary_store) and why. In Postgres the stored profile ' +
+    'Write or update a specific person\'s profile section in the gateway\'s Postgres profile. The call needs a ' +
+    'tenant and user and a configured gateway; without them nothing is written and the answer says why. After a ' +
+    'Postgres write, PROFILES.md on the volume is rewritten as an export, which nothing reads. In Postgres the stored profile ' +
     'is read and written back whole, with only this person\'s section replaced; the answer lists the ' +
     'sections carried and substituted. If the read or the write fails or is refused (for instance because ' +
     'the profile changed since it was read), nothing is written and the answer says so. ' +
@@ -321,88 +323,6 @@ export const profileWritePersonToolDefinition = {
 // ---------------------------------------------------------------------------
 // Handlers
 // ---------------------------------------------------------------------------
-
-// ---------------------------------------------------------------------------
-// Build the PROFILES.md (volume) read payload. Returns the payload object plus
-// helpers for the Postgres-primary wrapper: `hasData` and `seedContent` (the
-// specific person's section to seed into Postgres on a 404, when identifiable).
-// ---------------------------------------------------------------------------
-function readVolumePayload(args) {
-  const { filePath } = getProfilesPaths();
-  ensureDir(filePath);
-
-  const personNameFilter = (args.person_name || '').trim();
-
-  if (!existsSync(filePath)) {
-    log('info', 'profile_read: PROFILES.md does not exist yet');
-    return {
-      payload: {
-        content:      '',
-        persons:      [],
-        person_count: 0,
-        note: 'PROFILES.md does not exist on Railway volume. ' +
-              'Begin building a profile for this person from the current session. ' +
-              'Call profile_write_person at session close with the first profile entry.',
-      },
-      hasData: false,
-      seedContent: null,
-    };
-  }
-
-  const content    = readFileSync(filePath, 'utf8');
-  const sections   = splitSections(content);
-  const allPersons = extractPersonsList(sections);
-
-  let lastUpdated = null;
-  try {
-    const { mtimeMs } = statSync(filePath);
-    lastUpdated = new Date(mtimeMs).toISOString();
-  } catch { /* non-critical */ }
-
-  if (personNameFilter) {
-    const personSection = sections.find(s => {
-      const n = extractPersonName(s);
-      return n && namesMatch(n, personNameFilter);
-    });
-    if (!personSection) {
-      return {
-        payload: {
-          content:      null,
-          persons:      allPersons.map(p => p.name),
-          person_count: allPersons.length,
-          note:         `Person "${personNameFilter}" not found in PROFILES.md. ` +
-                        `Known persons: ${allPersons.map(p => p.name).join(', ') || 'none yet'}.`,
-        },
-        hasData: false,
-        seedContent: null,
-      };
-    }
-    const person = allPersons.find(p => namesMatch(p.name, personNameFilter));
-    return {
-      payload: {
-        content:      personSection,
-        person:       person || null,
-        person_count: allPersons.length,
-        last_updated: lastUpdated,
-      },
-      hasData: true,
-      seedContent: personSection,   // a single person's section -> safe to seed
-    };
-  }
-
-  log('info', `profile_read: returned ${allPersons.length} person(s)`);
-  return {
-    payload: {
-      content,
-      persons:      allPersons,
-      person_count: allPersons.length,
-      last_updated: lastUpdated,
-    },
-    hasData: allPersons.length > 0,
-    // Only a single-person file is safe to seed wholesale into one user's row.
-    seedContent: allPersons.length === 1 ? content : null,
-  };
-}
 
 /**
  * 13.55.0 (WORK-ORDER-2026-12-12-05 R9, R12): compose the WHOLE stored row
@@ -459,76 +379,92 @@ function mcpText(payload, isError = false) {
 }
 
 /**
- * profile_read -- Postgres-primary, PROFILES.md cache/fallback.
+ * The read payload from a stored Postgres row: its content, and the persons
+ * its level-2 ("## ") sections name, or the one person asked for. Pure.
+ *
+ * @param {string} content       The stored row.
+ * @param {string} personFilter  person_name, or ''.
+ * @returns {object}
+ */
+function payloadFromRow(content, personFilter) {
+  const sections = splitSections(content);
+  const persons = extractPersonsList(sections);
+  if (!personFilter) return { content, persons, person_count: persons.length };
+  const section = sections.find((sec) => {
+    const n = extractPersonName(sec);
+    return n && namesMatch(n, personFilter);
+  });
+  if (!section) {
+    return {
+      content: null, persons: persons.map((x) => x.name), person_count: persons.length,
+      note: `Person "${personFilter}" is not a section of the stored profile. Known: ${persons.map((x) => x.name).join(', ') || 'none'}.`,
+    };
+  }
+  return { content: section, person: persons.find((x) => namesMatch(x.name, personFilter)) || null, person_count: persons.length };
+}
+
+/**
+ * profile_read -- Postgres only.
+ *
+ * v13.59.0 (WORK-ORDER-2026-12-13-03 Part E, R22, C8; Brian, 2026-12-13:
+ * "Profiles.md should be deprecated in lieu of a postgres table ... This should
+ * not be attempting to load"): PROFILES.md on the volume is not read. Until
+ * v13.59.0 this tool read the file on every call, served its content beside
+ * the Postgres row, fell back to it when the gateway was unreachable or had no
+ * row, and seeded Postgres from it on a 404. The profile is the gateway's
+ * Postgres row (POST /ti-tools/profile-read); when it cannot be read, the
+ * answer says why and carries no profile. The file is not deleted (P3), and
+ * profile_write_person still writes it as an export after a Postgres write.
+ *
+ * The response keeps its fields: content, persons and person_count now come
+ * from the stored row's sections, beside personality_content and the rest.
  *
  * @param {object} args     Tool args (may include person_name, tenant_id, user_id).
  * @param {object} [context] Per-call { tenant_id, user_id } from the gateway.
  */
 export async function handleProfileRead(args = {}, context = null) {
-  const volume = readVolumePayload(args);
+  const personFilter = (args.person_name || '').trim();
   const { tenantId, userId } = resolveSessionIdentity(context, args);
+  const unavailable = (why, freshness) => mcpText({
+    content: null, persons: [], person_count: 0, existing: false, profile_source: 'unavailable', profile_freshness: freshness,
+    note: `No profile read: ${why}. The profile is the gateway's Postgres row; PROFILES.md on the volume is not read (WORK-ORDER-2026-12-13-03).`,
+  });
 
-  let profileSource = 'volume';
-  let postgres = null;
-  // 13.55.0 (WORK-ORDER-2026-12-12-05 R13): the visible count on this surface.
-  // It is the gateway's sentence when the gateway answered with one, and
-  // otherwise says why it is not computed here, never zero.
-  let freshnessLine = !gatewayConfigured()
-    ? 'Sessions since the last profile write: not computed on this surface (the gateway is not configured).'
-    : (!tenantId || !userId)
-      ? 'Sessions since the last profile write: not computed on this surface (no tenant or user for this call).'
-      : 'Sessions since the last profile write: not computed on this surface (the gateway did not answer).';
-
-  if (tenantId && userId && gatewayConfigured()) {
-    try {
-      const remote = await profileReadRemote(tenantId, userId);
-      if (typeof remote.freshness_line === 'string' && remote.freshness_line) freshnessLine = remote.freshness_line;
-      else freshnessLine = 'Sessions since the last profile write: not computed on this surface (the gateway sent no count; it is older than 2.429.0).';
-      if (remote.existing) {
-        postgres = {
-          content:    remote.content,
-          revision:   remote.revision,
-          updated_at: remote.updated_at,
-          source:     remote.source || null,
-        };
-        profileSource = 'postgres';
-      } else {
-        // 404: no Postgres profile yet. Seed from the volume when we can safely
-        // identify this user's single section, then serve the volume payload.
-        if (volume.seedContent) {
-          try {
-            await profileWriteRemote({
-              tenantId, userId, mode: 'replace',
-              content: volume.seedContent,
-              reason: 'seed from PROFILES.md on first read',
-              source: 'profile_sync',
-              // 13.55.0 (R10): the seed is composed from this read, so it carries its base.
-              baseRevision: Number.isInteger(remote.revision) ? remote.revision : 0,
-            });
-            log('info', `profile_read: seeded Postgres profile for tenant=${tenantId} user=${userId}`);
-          } catch (seedErr) {
-            log('warn', `profile_read: Postgres seed failed (non-fatal): ${seedErr.message}`);
-          }
-        }
-        profileSource = 'volume';
-      }
-    } catch (err) {
-      log('warn', `profile_read: gateway unavailable, using PROFILES.md: ${err.message}`);
-      profileSource = 'volume';
-    }
+  if (!gatewayConfigured()) {
+    return unavailable('the gateway is not configured', 'Sessions since the last profile write: not computed on this surface (the gateway is not configured).');
   }
-
-  const payload = { ...volume.payload, profile_source: profileSource, profile_freshness: freshnessLine };
-  if (postgres) {
-    // Postgres is authoritative for the per-user personality content. Surface it
-    // alongside the (backward-compatible) volume-derived fields.
-    payload.personality_content    = postgres.content;
-    payload.personality_revision   = postgres.revision;
-    payload.personality_updated_at = postgres.updated_at;
-    payload.personality_source     = postgres.source;
-    payload.existing               = true;
+  if (!tenantId || !userId) {
+    return unavailable('this call carries no tenant and user', 'Sessions since the last profile write: not computed on this surface (no tenant or user for this call).');
   }
-  return mcpText(payload);
+  let remote;
+  try {
+    remote = await profileReadRemote(tenantId, userId);
+  } catch (err) {
+    log('warn', `profile_read: gateway read failed: ${err.message}`);
+    return unavailable(`the gateway read failed (${err.message})`, 'Sessions since the last profile write: not computed on this surface (the gateway did not answer).');
+  }
+  const freshnessLine = typeof remote.freshness_line === 'string' && remote.freshness_line
+    ? remote.freshness_line
+    : 'Sessions since the last profile write: not computed on this surface (the gateway sent no count; it is older than 2.429.0).';
+  if (!remote.existing) {
+    return mcpText({
+      content: '', persons: [], person_count: 0, existing: false, profile_source: 'postgres', profile_freshness: freshnessLine,
+      ...(Number.isInteger(remote.revision) ? { personality_revision: remote.revision } : {}),
+      note: 'No profile is stored for this user. Build one from the session and write it with profile_write_person or the gateway\'s personality_write. '
+        + 'PROFILES.md on the volume is not read and is not seeded from (WORK-ORDER-2026-12-13-03).',
+    });
+  }
+  const content = typeof remote.content === 'string' ? remote.content : '';
+  return mcpText({
+    ...payloadFromRow(content, personFilter),
+    profile_source: 'postgres',
+    profile_freshness: freshnessLine,
+    personality_content: remote.content,
+    personality_revision: remote.revision,
+    personality_updated_at: remote.updated_at,
+    personality_source: remote.source || null,
+    existing: true,
+  });
 }
 
 /**
@@ -547,6 +483,12 @@ export async function handleProfileRead(args = {}, context = null) {
  *   - Gateway not configured, or no tenant/user identity for this call:
  *     Postgres is skipped, and the answer says so and why
  *     (postgres.skipped_reason), with primary_store 'volume' (R11).
+ *     CHANGED in v13.59.0 (WORK-ORDER-2026-12-13-03 Part E, R21, R22): nothing
+ *     reads PROFILES.md now, so a volume-only write would be a silent loss.
+ *     A skipped Postgres write is NOT WRITTEN anywhere (success:false,
+ *     primary_store 'none'), and the PROFILES.md export and its WordPress push
+ *     follow a Postgres write only. The export reads the file it rewrites
+ *     (to keep the other persons' sections); that is the export, not a source.
  *
  * 13.55.0 (WORK-ORDER-2026-12-12-05 R8 to R12). In 13.54.0 Postgres was
  * written with mode 'replace' and this person's section alone. Gateway
@@ -601,11 +543,16 @@ export async function handleProfileWritePerson(args = {}, context = null) {
   // --- Postgres primary write ----------------------------------------------
   const { tenantId, userId } = resolveSessionIdentity(context, args);
   let postgres;
-  if (!gatewayConfigured()) {
-    postgres = { attempted: false, skipped_reason: 'gateway_not_configured' };
-  } else if (!tenantId || !userId) {
+  if (!gatewayConfigured() || !tenantId || !userId) {
     const missing = [!tenantId ? 'tenant_id' : null, !userId ? 'user_id' : null].filter(Boolean).join(' and ');
-    postgres = { attempted: false, skipped_reason: `identity_unresolved: no ${missing} for this call` };
+    postgres = { attempted: false, skipped_reason: !gatewayConfigured() ? 'gateway_not_configured' : `identity_unresolved: no ${missing} for this call` };
+    log('warn', `profile_write_person: Postgres skipped (${postgres.skipped_reason}); nothing written.`);
+    return mcpText({
+      success: false, person_name: personName, change_note: changeNote, primary_store: 'none', postgres,
+      note: `NOT WRITTEN. Postgres was skipped (${postgres.skipped_reason}). The profile is the gateway's Postgres row, and PROFILES.md `
+        + 'is no longer read by anything (WORK-ORDER-2026-12-13-03), so a volume-only write would not be loaded. Retry from a session with '
+        + 'a tenant and user, with the gateway configured.',
+    }, true);
   } else {
     // 13.55.0 (WORK-ORDER-2026-12-12-05 R9 to R12): read, compose the whole
     // row, replace with base_revision. A failed read, an existing row read
@@ -696,7 +643,7 @@ export async function handleProfileWritePerson(args = {}, context = null) {
     }
   }
 
-  // --- PROFILES.md cache write (always; also the fallback store) ------------
+  // --- PROFILES.md export write (after a Postgres write only; v13.59.0) -----
   const existing = existsSync(filePath) ? readFileSync(filePath, 'utf8') : PROFILES_HEADER;
   const sections = splitSections(existing);
 
@@ -721,10 +668,7 @@ export async function handleProfileWritePerson(args = {}, context = null) {
   writeFileSync(filePath, updatedContent, 'utf8');
 
   const personCount = personSections.length;
-  const primaryStore = postgres.ok ? 'postgres' : 'volume';
-  if (!postgres.attempted) {
-    log('warn', `profile_write_person: Postgres skipped (${postgres.skipped_reason}); PROFILES.md is the only store for this write.`);
-  }
+  const primaryStore = 'postgres';
 
   log('info', `profile_write_person: ${isNew ? 'created' : 'updated'} "${personName}" (${personCount} person(s)) primary=${primaryStore} - ${changeNote}`);
 
@@ -745,10 +689,7 @@ export async function handleProfileWritePerson(args = {}, context = null) {
     change_note:      changeNote,
     primary_store:    primaryStore,
     postgres,
-    ...(postgres.attempted ? {} : {
-      note: `Postgres was skipped (${postgres.skipped_reason}), so this was written to the volume PROFILES.md only. `
-        + 'The gateway loads the Postgres profile into chat sessions, not this file.',
-    }),
+    profiles_md_export: 'written after the Postgres write; nothing reads it (WORK-ORDER-2026-12-13-03 R21)',
     wordpress_backup: formatWpResult(wpResult),
   });
 }

@@ -789,6 +789,8 @@ test( 'D3 (structural): the compile asks the shared resolver for the file of eve
     .replace( /^\s*\/\/.*$/gm, '' );
   const body = src.slice( src.indexOf( 'function compileSkill(' ), src.indexOf( 'const compiled = parts.join(' ) );
   assert.match( body, /const modulePath = resolveModulePath\(id, \{ paths, manifest \}\)\.resolved_path_absolute;/ );
-  assert.match( body, /const selfCheckPath = resolveModulePath\(selfCheckId, \{ paths, manifest \}\)\.resolved_path_absolute;/ );
+  // CHANGED (13.59.0, WORK-ORDER-2026-12-13-03): the self-check is read before the
+  // budget, which charges it with CORE, under the exported SELF_CHECK_ID.
+  assert.match( body, /const selfCheckPath = moduleMap\[SELF_CHECK_ID\] \? resolveModulePath\(SELF_CHECK_ID, \{ paths, manifest \}\)\.resolved_path_absolute : null;/ );
   assert.doesNotMatch( body, /paths\.avaDir \+ module\.path|paths\.avaDir \+ moduleMap\[/ );
 } );

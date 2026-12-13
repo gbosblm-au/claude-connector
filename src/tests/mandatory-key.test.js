@@ -63,7 +63,11 @@ test( 'R6: a mandatory module loads on a query its triggers do not match', async
   assert.ok( body.modules_loaded.includes( 'garden' ) );
 } );
 
-test( 'C9, R7: over both ceilings the compile loads every protected module and reports bytes, tokens and overage; it does not refuse', async () => {
+test( 'C9, R7: over the ceiling the compile loads every protected module and reports bytes, tokens and overage; it does not refuse', async () => {
+  // CHANGED (13.59.0, WORK-ORDER-2026-12-13-03 R11): the token ceiling is the only
+  // ceiling, so the protected set is measured against the specialists' token
+  // allowance (the ceiling less CORE, PERSONALITY and the self-check); the line
+  // figures in this budget are not read.
   const { heavyBytes, lightBytes, heavyLines, lightLines } = volume( { max_compiled_lines: 300, core_reserve_lines: 250, max_compiled_tokens: 100 } );
   const res = await SM.handleSkillCompile( { query: 'garden', module_access_level: 'full' } );
   assert.notEqual( res.isError, true );
@@ -72,17 +76,18 @@ test( 'C9, R7: over both ceilings the compile loads every protected module and r
   assert.deepEqual( p.ids, [ 'heavy', 'light' ] );
   assert.deepEqual( p.loaded, [ 'heavy', 'light' ], 'nothing in the protected set is truncated' );
   assert.equal( p.bytes, heavyBytes + lightBytes, 'bytes are the files, not an estimate' );
-  assert.equal( p.over_line_ceiling, true );
-  assert.equal( p.line_ceiling.specialist_lines, 50 );
-  assert.equal( p.lines_budgeted, heavyLines + lightLines, 'measured lines, not the 800 the entries estimate' );
-  assert.equal( p.overage_lines_budgeted, heavyLines + lightLines - 50 );
+  const partLines = body.occupancy.modules.filter( ( m ) => [ 'heavy', 'light' ].includes( m.id ) ).reduce( ( n, m ) => n + m.lines, 0 );
+  assert.equal( p.lines_measured, partLines, 'the lines of the parts as assembled' );
+  assert.ok( partLines >= heavyLines + lightLines, 'and they are the files\' lines, not the 800 the entries estimate' );
   assert.match( p.summary, /^The guaranteed set for this compile is 2 module\(s\) \(0 always_load, 2 mandatory: true only, 0 carrying both, 0 admitted by/ );
-  assert.equal( p.over_token_cap, true );
-  assert.equal( p.token_cap, 100 );
-  assert.equal( p.overage_tokens, p.tokens_est - 100 );
-  assert.ok( p.tokens_est > 100 );
-  assert.match( p.note, new RegExp( `exceeds the 50-line specialist allowance by ${ heavyLines + lightLines - 50 }; every protected module loaded` ) );
-  assert.ok( ! body.modules_loaded.includes( 'garden' ), 'the unprotected module is what the line budget demotes' );
+  assert.equal( p.token_ceiling.cap, 100 );
+  assert.equal( p.token_ceiling.specialist_allowance_tokens, Math.max( 0, 100 - p.token_ceiling.fixed_tokens ) );
+  assert.equal( p.over_allowance, true );
+  assert.equal( p.overage_tokens, p.tokens_charged - p.token_ceiling.specialist_allowance_tokens );
+  assert.ok( p.tokens_charged > p.tokens_est, 'DeepSeek\'s ratio charges more than ceil(chars / 4)' );
+  assert.match( p.note, new RegExp( `exceeds the ${ p.token_ceiling.specialist_allowance_tokens }-token specialist allowance .* by ${ p.overage_tokens }; every protected module loaded` ) );
+  assert.ok( ! body.modules_loaded.includes( 'garden' ), 'the unprotected module is what the token ceiling demotes' );
+  assert.deepEqual( body.demotions.map( ( d ) => [ d.id, d.ceiling ] ), [ [ 'garden', 'tokens' ] ] );
 } );
 
 test( 'R6, R12: C-E and the always-load census count a mandatory module, naming its basis', async () => {

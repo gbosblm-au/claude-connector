@@ -19,18 +19,17 @@ const ROOT = join( dirname( fileURLToPath( import.meta.url ) ), '..' );
 const TEST = 'src/tests/wo-2026-12-02-04.test.js';
 const SM = 'src/tools/skill-modular.js';
 
-const HOIST = '  const budgetSurvivors = [...survivingIds];\n\n'
-  + '  // v13.51.0 (WORK-ORDER-2026-12-02-04 D1): declared here, before the access\n'
-  + '  // filter below reads it. It was declared after the filter, so every standard\n'
-  + '  // and restricted compile threw "Cannot access \'moduleMap\' before\n'
-  + '  // initialization"; full compiles skip the filter and never read it there.\n'
-  + '  // Same declaration and loop, moved; no selection logic changed.\n'
+// CHANGED (13.59.0, WORK-ORDER-2026-12-13-03): the declaration now sits before the
+// budget, which charges from it, so the unhoist moves it from there to below the
+// access filter (the comment that marked the old spot went with the move).
+const HOIST = '  // v13.51.0 (WORK-ORDER-2026-12-02-04 D1): declared before the access filter\n'
+  + '  // reads it. v13.59.0: also before the budget, which charges from it.\n'
   + '  const moduleMap = {};\n'
   + '  for (const m of (manifest.modules || [])) moduleMap[m.id] = m;\n';
-const LATER = '  // Concatenate modules in order (moduleMap is declared above the access filter, v13.51.0 D1)\n';
+const LATER = '  // Separate meta-self-check (always last)\n';
 const UNHOIST = [
-  { file: SM, find: HOIST, replace: '  const budgetSurvivors = [...survivingIds];\n' },
-  { file: SM, find: LATER, replace: '  const moduleMap = {};\n  for (const m of (manifest.modules || [])) moduleMap[m.id] = m;\n' },
+  { file: SM, find: HOIST, replace: '' },
+  { file: SM, find: LATER, replace: '  const moduleMap = {};\n  for (const m of (manifest.modules || [])) moduleMap[m.id] = m;\n  // Separate meta-self-check (always last)\n' },
 ];
 
 const MUTATIONS = [
@@ -39,12 +38,13 @@ const MUTATIONS = [
   { claim: 'D1', name: 'a full compile\'s text changes', pattern: 'criterion 3',
     edits: [ { file: SM, find: "    ? [core, '\\n\\n' + personalityContent]", replace: "    ? [core, '\\n' + personalityContent]" } ] },
   { claim: 'D1', name: 'a full compile\'s selection changes', pattern: 'criterion 3',
-    edits: [ { file: SM, find: '  const layer2 = layer2TagWeb(manifest, candidateMap);\n  for (const [id, score] of Object.entries(layer2)) {\n    candidateMap[id] = Math.max(candidateMap[id] || 0, score);\n  }',
-      replace: '  const layer2 = layer2TagWeb(manifest, candidateMap);\n  void layer2;' } ] },
+    edits: [ { file: SM, find: '  const layer2 = layer2TagWeb(manifest, candidateMap, tagSources);\n  for (const [id, score] of Object.entries(layer2)) {\n    candidateMap[id] = Math.max(candidateMap[id] || 0, score);\n  }',
+      replace: '  const layer2 = layer2TagWeb(manifest, candidateMap, tagSources);\n  void layer2;' } ] },
   { claim: 'D2', name: 'demotion_order is assigned again', pattern: 'criterion 4',
-    edits: [ { file: SM, find: '  const tier1     = candidates.filter(', replace: '  const demotionOrder = budget.demotion_order || [];\n  const tier1     = candidates.filter(' } ] },
+    edits: [ { file: SM, find: "  const tier1 = candidates.filter((id) => protectedRule[id] && protectedRule[id] !== 'person_prior');",
+      replace: "  const demotionOrder = (moduleMap.budget || {}).demotion_order || [];\n  const tier1 = candidates.filter((id) => protectedRule[id] && protectedRule[id] !== 'person_prior');" } ] },
   { claim: 'D2', name: 'the comment describing a sort comes back', pattern: 'criterion 5',
-    edits: [ { file: SM, find: '  let currentTotal = 0;\n  for (const id of surviving) {', replace: '  // Sort demotion candidates: put lower-scored ones first\n  let currentTotal = 0;\n  for (const id of surviving) {' } ] },
+    edits: [ { file: SM, find: '  const keep = new Set();\n  const demoted = [];', replace: '  // Sort demotion candidates: put lower-scored ones first\n  const keep = new Set();\n  const demoted = [];' } ] },
   { claim: 'F1', name: 'the delta reads MANIFEST.json alone again', pattern: 'criterion 8',
     edits: [ { file: SM, find: '  const manifest  = loadMergedManifest(paths, readJsonFile).manifest;', replace: '  const manifest  = readJsonFile(paths.manifestFile, { modules: [] });' } ] },
   { claim: 'F1', name: 'the skip is silent again', pattern: 'criterion 9',

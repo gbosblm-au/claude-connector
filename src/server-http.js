@@ -16,6 +16,10 @@
 // The ava_memory_backup and ava_memory_restore tools return informational
 // no-op responses in MySQL-primary mode; ava_memory_sync_status returns live
 // MySQL health stats instead of a SQLite vs MySQL comparison.
+// v13.59.0 (WORK-ORDER-2026-12-13-03 Amendment 1): superseded. The memory_*
+// tools use the gateway's Postgres memory table (TS_TENANT_GATEWAY_URL +
+// TS_CLIENT_API_KEY); the WordPress route and the three ava_memory_* tools are
+// retired, and AVA_MEMORY_WP_URL / AVA_MEMORY_WP_KEY are not read for routing.
 //
 // v10.0.0 (major release): Integrates the TrueSource Persistent Memory MCP
 // (six memory_* tools) directly into the connector. Memory storage uses
@@ -555,14 +559,6 @@ import {
   handleModulesRestoreFromWp,
   getModularPaths,
 } from "./tools/skill-modular.js";
-import {
-  avaMemoryBackupToolDefinition,
-  avaMemoryRestoreToolDefinition,
-  avaMemorySyncStatusToolDefinition,
-  handleAvaMemoryBackup,
-  handleAvaMemoryRestore,
-  handleAvaMemorySyncStatus,
-} from "./tools/avaMemorySync.js";
 // v13.38.0 (WO-2026-11-20-03): removing a module file (quarantine, restore,
 // purge, the event log) and the cross-module consistency audit.
 import {
@@ -660,9 +656,12 @@ const RAILWAY_RESTORE_TOKEN = process.env.RAILWAY_RESTORE_TOKEN || "";
 // preview endpoints so the UI can hardcode it into URLs without exposing
 // the primary RAILWAY_RESTORE_TOKEN.
 const DOCUMENT_DOWNLOAD_TOKEN = process.env.DOCUMENT_DOWNLOAD_TOKEN || "";
-// Memory is enabled when either MySQL-primary (WP) or SQLite (legacy) is configured.
+// Memory is enabled when the gateway's Postgres memory table (TS_TENANT_GATEWAY_URL
+// + TS_CLIENT_API_KEY) or SQLite (legacy) is configured. v13.59.0 (WORK-ORDER-
+// 2026-12-13-03 Amendment 1): the WordPress variables no longer enable anything.
 const MEMORY_AUTH_TOKEN = process.env.MEMORY_AUTH_TOKEN || "";
-let MEMORY_ENABLED = Boolean(MEMORY_AUTH_TOKEN) || Boolean(config.avaMemoryWpUrl && config.avaMemoryWpKey);
+let MEMORY_ENABLED = Boolean(MEMORY_AUTH_TOKEN)
+  || Boolean(String(process.env.TS_TENANT_GATEWAY_URL || "").trim() && String(process.env.TS_CLIENT_API_KEY || "").trim());
 
 // Skill tools are enabled when SKILL_FILE_PATH is explicitly set in Railway Variables.
 // The default paths resolve to /data/skill/ but tools are only advertised when the
@@ -824,8 +823,9 @@ if (MEMORY_ENABLED) {
 } else {
   log(
     "info",
-    "[memory] memory_* tools disabled. Set AVA_MEMORY_WP_URL+AVA_MEMORY_WP_KEY (MySQL-primary) " +
-      "or MEMORY_AUTH_TOKEN (SQLite) in Railway Variables to enable.",
+    "[memory] memory_* tools disabled. Set TS_TENANT_GATEWAY_URL + TS_CLIENT_API_KEY (the gateway's Postgres memory table) " +
+      "or MEMORY_AUTH_TOKEN (SQLite) in Railway Variables to enable." +
+      (config.avaMemoryWpUrl ? " AVA_MEMORY_WP_URL is set and is not read: WordPress memory is retired from 13.59.0 (store left intact)." : ""),
   );
 }
 
@@ -1126,11 +1126,10 @@ const TOOLS = [
       ]
     : []),
 
-  // ---------- Ava Memory Sync - durable MySQL backup (v10.1.0) ----------
-  // Only advertised when AVA_MEMORY_WP_URL and AVA_MEMORY_WP_KEY are configured.
-  ...(config.avaMemoryWpUrl && config.avaMemoryWpKey
-    ? [avaMemoryBackupToolDefinition, avaMemoryRestoreToolDefinition, avaMemorySyncStatusToolDefinition]
-    : []),
+  // ---------- Ava Memory Sync (v10.1.0): retired in v13.59.0 ----------
+  // ava_memory_backup, ava_memory_restore and ava_memory_sync_status backed up
+  // to, restored from, or reported on the WordPress MySQL store, which is
+  // retired (WORK-ORDER-2026-12-13-03 Amendment 1, M4). Not advertised.
 
   // ---------- Persistent Memory MCP (v10.0.0) ----------
   // Only advertised when MEMORY_AUTH_TOKEN is configured so Claude does not
@@ -1541,11 +1540,6 @@ async function dispatchToolCallCore(name, args, context = null) {
           return _profileResult;
         }
 
-        // ---------- Ava Memory Sync - durable MySQL backup (v10.1.0) ----------
-        case "ava_memory_backup":       return await handleAvaMemoryBackup(args);
-        case "ava_memory_restore":      return await handleAvaMemoryRestore(args);
-        case "ava_memory_sync_status":  return await handleAvaMemorySyncStatus();
-
         // ---------- Peer Review: health log tools (v12.5.0 - tenant mode) ----------
         case "health_log_write":         return await handleHealthLogWrite(args);
         case "issue_flag":               return await handleIssueFlag(args);
@@ -1571,7 +1565,7 @@ async function dispatchToolCallCore(name, args, context = null) {
                     text: JSON.stringify(
                       {
                         error:
-                          "Memory subsystem is disabled. Set AVA_MEMORY_WP_URL+AVA_MEMORY_WP_KEY (MySQL-primary) or MEMORY_AUTH_TOKEN (SQLite fallback) in Railway Variables to enable.",
+                          "Memory subsystem is disabled. Set TS_TENANT_GATEWAY_URL + TS_CLIENT_API_KEY (the gateway's Postgres memory table) or MEMORY_AUTH_TOKEN (SQLite fallback) in Railway Variables to enable.",
                         code: "MEMORY_DISABLED",
                       },
                       null,
@@ -4451,7 +4445,13 @@ app.get("/skill-export", (req, res) => {
 //         Returns 503 if either is not configured.
 //
 // Request body:
-//   { query, context_hint, person_name, session_id }
+//   { query, context_hint, person_name, session_id, module_access_level,
+//     tenant_id, user_id }
+//
+// v13.59.0 (WORK-ORDER-2026-12-13-03 Part E): tenant_id and user_id are the
+// session's identity, sent by Gateway 2.432.0 and later. Layer 0 reads module
+// frequency for that tenant and user from the gateway; without them its line
+// says no identity was carried, and selection proceeds on score alone.
 //
 // Response 200:
 //   {
@@ -4501,10 +4501,18 @@ app.post("/ti-skill-compile", async (req, res) => {
     person_name         = "",
     session_id          = new Date().toISOString().slice(0, 10).replace(/-/g, ""),
     module_access_level = "full",
+    tenant_id           = null,
+    user_id             = null,
   } = req.body || {};
 
   try {
-    const result = await handleSkillCompile({ query, context_hint, person_name, session_id, module_access_level });
+    // v13.59.0 (Part E): the identity rides on the args, where
+    // resolveSessionIdentity reads it (tenant_id / user_id).
+    const identityArgs = {
+      ...(typeof tenant_id === "string" && tenant_id.trim() ? { tenant_id: tenant_id.trim() } : {}),
+      ...((typeof user_id === "string" && user_id.trim()) || (Number.isInteger(user_id) && user_id > 0) ? { user_id: String(user_id).trim() } : {}),
+    };
+    const result = await handleSkillCompile({ query, context_hint, person_name, session_id, module_access_level, ...identityArgs });
 
     if (result.isError) {
       let parsed = {};
@@ -4526,6 +4534,8 @@ app.post("/ti-skill-compile", async (req, res) => {
       session_id:          parsed.session_id       || session_id,
       conditions:          parsed.conditions_detected || [],
       person_prior_active: parsed.person_prior_active || false,
+      // v13.59.0 (Part E, C10): the Layer 0 state by name.
+      person_prior_state:  parsed.person_prior_state || null,
       note:                parsed.note             || "",
       // v13.39.0 (H-7): tokens used against the cap, per-part sizes and the
       // truncation policy, so the gateway can surface them where the compile
@@ -4816,7 +4826,7 @@ httpServer.listen(PORT, HOST, () => {
 
   log(
     "info",
-    `Memory MCP: ${MEMORY_ENABLED ? "ENABLED" : "disabled (set AVA_MEMORY_WP_URL+AVA_MEMORY_WP_KEY or MEMORY_AUTH_TOKEN to enable)"}`,
+    `Memory MCP: ${MEMORY_ENABLED ? "ENABLED" : "disabled (set TS_TENANT_GATEWAY_URL + TS_CLIENT_API_KEY or MEMORY_AUTH_TOKEN to enable)"}`,
   );
   // v13.40.0 (TENAX-2026-10-17-03): the same line the gateway prints. They
   // must match: this service refuses a write before the gateway sees it.
@@ -4848,7 +4858,13 @@ httpServer.listen(PORT, HOST, () => {
     // registerVolumeSnapshotRoutes moved to module scope above the catch-all
     // 404 handler. Registering them here left them permanently shadowed.
   log("info", `Modular skill: env_var=${process.env.SKILL_MODULAR_ENABLED || "not set"} | effective=${isModularEnabled() ? "ENABLED" : "disabled"} | runtime toggle: GET /modular-mode, POST /set-modular-mode`);
-  log("info", `Person-aware dispatch: AVA_PERSON_PRIOR_ENABLED=${process.env.AVA_PERSON_PRIOR_ENABLED || "not set (defaults true)"}`);
+  // v13.59.0 (WORK-ORDER-2026-12-13-03 R20): enabled is not the same as acting.
+  // Whether the prior has data to act on is known only per compile, so the boot
+  // line says where to read that, and never reports it as active.
+  log("info", `Person-aware dispatch: AVA_PERSON_PRIOR_ENABLED=${process.env.AVA_PERSON_PRIOR_ENABLED || "not set (defaults true)"}; `
+    + (process.env.AVA_PERSON_PRIOR_ENABLED === "false"
+      ? "disabled."
+      : "enabled, and acts only where the gateway has recorded module activations for the session's user: each compile's 'layer0 person prior' line names its state (active, no activations recorded, below the minimum, ...)."));
   log("info", `Module restore endpoints: ${SKILL_ENABLED && RAILWAY_RESTORE_TOKEN ? "ENABLED (POST /restore-modules, /restore-personality, /restore-dispatch-rules)" : "disabled (requires SKILL_FILE_PATH + RAILWAY_RESTORE_TOKEN)"}`);
   log("info", `Content sections: ${SKILL_ENABLED ? "ENABLED (archive_list/read/write, reference_list/read/write, script_list/read/write)" : "disabled (set SKILL_FILE_PATH)"}`);
   log("info", `Content restore endpoints: ${SKILL_ENABLED && RAILWAY_RESTORE_TOKEN ? "ENABLED (POST /restore-archive, /restore-references, /restore-scripts)" : "disabled (requires SKILL_FILE_PATH + RAILWAY_RESTORE_TOKEN)"}`);

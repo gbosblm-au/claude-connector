@@ -42,7 +42,8 @@ const MUTATIONS = [
   { claim: 'R10', name: 'a stale-base refusal loses the current revision', pattern: 'a stale base is reported with both revisions',
     edits: [ { file: PR, find: "      for (const k of ['current_revision']) if (body && body[k] !== undefined) postgres[k] = body[k];\n", replace: '' } ] },
   { claim: 'R13', name: 'profile_read does not carry the count', pattern: 'profile_read carries the visible count',
-    edits: [ { file: PR, find: 'const payload = { ...volume.payload, profile_source: profileSource, profile_freshness: freshnessLine };', replace: 'const payload = { ...volume.payload, profile_source: profileSource };' } ] },
+    // CHANGED (13.59.0, WORK-ORDER-2026-12-13-03 Part E): profile_read builds its answer from Postgres alone; the count is taken here.
+    edits: [ { file: PR, find: "  const freshnessLine = typeof remote.freshness_line === 'string' && remote.freshness_line\n", replace: "  const freshnessLine = false\n" } ] },
   { claim: 'R13', name: 'the client drops the 404 body (and with it the count)', pattern: 'profile_read carries the visible count',
     edits: [ { file: CL, find: '  if (status === 404) return { ...(json || {}), existing: false };', replace: '  if (status === 404) return { existing: false };' } ] },
   // CHANGED (13.56.0, WORK-ORDER-2026-12-12-06 R4, R11): the eviction probe was rewritten around the negative control.

@@ -1,5 +1,5 @@
 {
-  "generated_by": "claude-connector 13.39.0 src/tools/skill-occupancy.js buildOccupancy (scripts in the delivery notes)",
+  "generated_by": "claude-connector 13.59.0 src/tools/skill-occupancy.js buildOccupancy (tools/regen_wire.mjs in the delivery evidence)",
   "cases": [
     {
       "name": "within-cap",
@@ -25,10 +25,6 @@
           "cap": 40000,
           "source": "default (40,000 per TENAX-2026-10-15-01 H-7; no budget.max_compiled_tokens in the manifest)"
         },
-        "lineBudget": {
-          "max_lines": 1200,
-          "core_reserve_lines": 200
-        },
         "lineCount": 75,
         "demoted": [],
         "filtered": [],
@@ -36,15 +32,22 @@
       },
       "output": {
         "path": "compile",
-        "tokens_used": 621,
+        "tokens_used": 744,
+        "tokens_quarter": 621,
         "cap": 40000,
         "cap_source": "default (40,000 per TENAX-2026-10-15-01 H-7; no budget.max_compiled_tokens in the manifest)",
-        "pct_of_cap": 1.6,
+        "cap_arithmetic": null,
+        "basis": "ceil(chars × 0.3): DeepSeek's published ratio, 1 English character ≈ 0.3 token (api-docs.deepseek.com/quick_start/token_usage)",
+        "pct_of_cap": 1.9,
+        "pct_of_cap_quarter": 1.6,
         "over_cap": false,
-        "method": "assembly_estimate: ceil(chars / 4) per assembled part, summed; counted as the compile read each part, not a provider count",
+        "method": "assembly_estimate: ceil(chars × 0.3): DeepSeek's published ratio, 1 English character ≈ 0.3 token (api-docs.deepseek.com/quick_start/token_usage) per assembled part, summed (charged); ceil(chars / 4): four characters per token, about a fifth below DeepSeek's ratio reported beside it; counted as the compile read each part, not a provider count",
+        "ceiling": {
+          "binding": "tokens",
+          "cap": 40000
+        },
         "line_budget": {
-          "max_lines": 1200,
-          "core_reserve_lines": 200,
+          "enforced": false,
           "lines_returned": 75
         },
         "modules": [
@@ -54,7 +57,8 @@
             "path": null,
             "chars": 1310,
             "lines": 40,
-            "tokens_est": 328
+            "tokens_est": 328,
+            "tokens_charged": 393
           },
           {
             "id": "tutoring",
@@ -62,7 +66,8 @@
             "path": null,
             "chars": 840,
             "lines": 25,
-            "tokens_est": 210
+            "tokens_est": 210,
+            "tokens_charged": 252
           },
           {
             "id": "shared-voice",
@@ -70,11 +75,12 @@
             "path": null,
             "chars": 330,
             "lines": 10,
-            "tokens_est": 83
+            "tokens_est": 83,
+            "tokens_charged": 99
           }
         ],
         "truncation": {
-          "policy": "The compile never cuts text. Over the line budget, whole modules are demoted and named in truncation.demoted; over the token cap, the body is returned whole and over_cap is true. No silent loss.",
+          "policy": "The compile never cuts text. Over the token ceiling, whole modules are demoted, the least relevant first, and each is named; the protected set is never demoted, so when it alone exceeds the ceiling the body is returned whole and over_cap is true. No line figure is a ceiling. No silent loss.",
           "text_truncated": false,
           "demoted": [],
           "filtered_by_access": [],
@@ -101,10 +107,6 @@
           "cap": 5000,
           "source": "MANIFEST.json budget.max_compiled_tokens"
         },
-        "lineBudget": {
-          "max_lines": 800,
-          "core_reserve_lines": 200
-        },
         "lineCount": 800,
         "demoted": [
           "writing",
@@ -113,19 +115,32 @@
         "filtered": [
           "admin-only"
         ],
-        "path": "recompile"
+        "path": "recompile",
+        "ceiling": {
+          "fixed": 8696,
+          "allowance": 0
+        }
       },
       "output": {
         "path": "recompile",
-        "tokens_used": 7246,
+        "tokens_used": 8696,
+        "tokens_quarter": 7246,
         "cap": 5000,
         "cap_source": "MANIFEST.json budget.max_compiled_tokens",
-        "pct_of_cap": 144.9,
+        "cap_arithmetic": null,
+        "basis": "ceil(chars × 0.3): DeepSeek's published ratio, 1 English character ≈ 0.3 token (api-docs.deepseek.com/quick_start/token_usage)",
+        "pct_of_cap": 173.9,
+        "pct_of_cap_quarter": 144.9,
         "over_cap": true,
-        "method": "assembly_estimate: ceil(chars / 4) per assembled part, summed; counted as the compile read each part, not a provider count",
+        "method": "assembly_estimate: ceil(chars × 0.3): DeepSeek's published ratio, 1 English character ≈ 0.3 token (api-docs.deepseek.com/quick_start/token_usage) per assembled part, summed (charged); ceil(chars / 4): four characters per token, about a fifth below DeepSeek's ratio reported beside it; counted as the compile read each part, not a provider count",
+        "ceiling": {
+          "binding": "tokens",
+          "cap": 5000,
+          "fixed_tokens": 8696,
+          "specialist_allowance_tokens": 0
+        },
         "line_budget": {
-          "max_lines": 800,
-          "core_reserve_lines": 200,
+          "enforced": false,
           "lines_returned": 800
         },
         "modules": [
@@ -135,7 +150,8 @@
             "path": null,
             "chars": 18891,
             "lines": 500,
-            "tokens_est": 4723
+            "tokens_est": 4723,
+            "tokens_charged": 5668
           },
           {
             "id": "core",
@@ -143,11 +159,12 @@
             "path": null,
             "chars": 10091,
             "lines": 300,
-            "tokens_est": 2523
+            "tokens_est": 2523,
+            "tokens_charged": 3028
           }
         ],
         "truncation": {
-          "policy": "The compile never cuts text. Over the line budget, whole modules are demoted and named in truncation.demoted; over the token cap, the body is returned whole and over_cap is true. No silent loss.",
+          "policy": "The compile never cuts text. Over the token ceiling, whole modules are demoted, the least relevant first, and each is named; the protected set is never demoted, so when it alone exceeds the ceiling the body is returned whole and over_cap is true. No line figure is a ceiling. No silent loss.",
           "text_truncated": false,
           "demoted": [
             "writing",
@@ -157,8 +174,8 @@
             "admin-only"
           ],
           "markers": [
-            "[compile] 2 module(s) demoted by the line budget (800 lines): writing, maths",
-            "[compile] 7246 estimated tokens exceeds the 5000-token cap by 2246; returned whole, not truncated"
+            "[compile] 2 module(s) demoted by the token ceiling: 8696 of 5000 tokens charged (173.9%) on DeepSeek's ratio, 7246 on ceil(chars / 4) (144.9%); CORE, PERSONALITY and the self-check take 8696, leaving 0 for specialists; no line figure is a ceiling (lines are counted, not charged)",
+            "[compile] 8696 tokens charged (DeepSeek's ratio) exceeds the 5000-token ceiling by 3696; the protected set is never demoted, so the body is returned whole, not truncated"
           ]
         }
       }

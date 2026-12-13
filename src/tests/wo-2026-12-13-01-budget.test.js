@@ -46,20 +46,24 @@ function volume( { budget = {}, modules = {} } ) {
 
 const lines = ( n, word ) => Array.from( { length: n }, ( _, i ) => `${ word } ${ i }` ).join( '\n' ) + '\n';
 
-test( 'R5 order: measured, then line_count, then line_count_estimate, then 20', () => {
-  assert.equal( SM.budgetLines( { line_count_measured: 156, line_count: 90, line_count_estimate: 65 } ), 156 );
-  assert.equal( SM.budgetLines( { line_count: 90, line_count_estimate: 65 } ), 90 );
-  assert.equal( SM.budgetLines( { line_count_estimate: 65 } ), 65 );
-  assert.equal( SM.budgetLines( {} ), 20 );
-  assert.equal( SM.budgetLines( undefined ), 20 );
+// CHANGED (13.59.0, WORK-ORDER-2026-12-13-03 R2 route (b), R11): the budget is a
+// token ceiling that charges the measured file (moduleTokenCharge); no line figure,
+// measured, stated or estimated, is a charge. R5's claim (the file, not the
+// estimate) holds on the new basis, and the R6 tests below keep their volumes with
+// a 100-token ceiling in place of the 50-line allowance.
+test( 'R5 order, re-based: the ceiling charges the measured file and no line figure', () => {
+  assert.equal( SM.moduleTokenCharge( { chars_measured: 100, line_count_measured: 156, line_count: 90, line_count_estimate: 65 } ), Math.ceil( 102 * 0.3 ) );
+  assert.equal( SM.moduleTokenCharge( { line_count_measured: 156, line_count: 90, line_count_estimate: 65 } ), 0, 'lines are not a charge' );
+  assert.equal( SM.moduleTokenCharge( { line_count_estimate: 65 } ), 0 );
+  assert.equal( SM.moduleTokenCharge( {} ), 0 );
+  assert.equal( SM.moduleTokenCharge( undefined ), 0 );
 } );
 
 test( 'R6: a module whose estimate fits and whose file does not is demoted, because the budget charges the file', async () => {
-  // Specialist allowance: 300 - 250 = 50 lines. compost estimates 10 and is
-  // 201 lines on disk. Under the estimate both candidates total 12 and fit;
-  // measured they total 204, so the budget runs and compost does not fit.
+  // Ceiling 100 tokens, CORE takes 5, so 95 for specialists. compost estimates
+  // 10 lines and is 201 lines (about 990 tokens) on disk; garden is 8 tokens.
   volume( {
-    budget: { max_compiled_lines: 300, core_reserve_lines: 250 },
+    budget: { max_compiled_tokens: 100 },
     modules: {
       garden:  { body: '# Garden\nWater deeply.\n', entry: { line_count_estimate: 2, triggers: { keywords: [ 'garden' ] } } },
       compost: { body: lines( 200, 'Turn the heap' ), entry: { line_count_estimate: 10, triggers: { keywords: [ 'compost' ] } } },
@@ -68,16 +72,16 @@ test( 'R6: a module whose estimate fits and whose file does not is demoted, beca
   const body = JSON.parse( ( await SM.handleSkillCompile( { query: 'garden compost', module_access_level: 'full' } ) ).content[ 0 ].text );
   assert.ok( body.modules_loaded.includes( 'garden' ), JSON.stringify( body.modules_loaded ) );
   assert.ok( ! body.modules_loaded.includes( 'compost' ),
-    'compost is 201 lines on disk; charging its 10-line estimate admitted it into a 50-line allowance' );
+    'compost is about 990 tokens on disk; its 10-line estimate is not what is charged' );
   assert.deepEqual( body.occupancy.truncation.demoted, [ 'compost' ], 'named as demoted, not silently dropped' );
 } );
 
 test( 'R6, protected share: a mandatory module whose estimate understates its file takes its real lines from the allowance', async () => {
   // The second charge (the protected tier's running total). anchor is
-  // mandatory, estimates 1 line and is 61 on disk; garden fits beside 1 line
-  // and not beside 61 in a 50-line allowance.
+  // mandatory, estimates 1 line and is 61 lines (about 250 tokens) on disk;
+  // garden (8 tokens) does not fit beside it in a 95-token allowance.
   volume( {
-    budget: { max_compiled_lines: 300, core_reserve_lines: 250 },
+    budget: { max_compiled_tokens: 100 },
     modules: {
       anchor: { body: lines( 60, 'Anchor rule' ), entry: { mandatory: true, line_count_estimate: 1 } },
       garden: { body: '# Garden\nWater deeply.\n', entry: { line_count_estimate: 2, triggers: { keywords: [ 'garden' ] } } },
@@ -92,7 +96,7 @@ test( 'R6 control: the same module whose file is as small as its estimate is adm
   // Without this the test above would also pass on a budget that demoted
   // everything: the only difference here is the file's real size.
   volume( {
-    budget: { max_compiled_lines: 300, core_reserve_lines: 250 },
+    budget: { max_compiled_tokens: 100 },
     modules: {
       garden:  { body: '# Garden\nWater deeply.\n', entry: { line_count_estimate: 2, triggers: { keywords: [ 'garden' ] } } },
       compost: { body: lines( 9, 'Turn the heap' ), entry: { line_count_estimate: 10, triggers: { keywords: [ 'compost' ] } } },
