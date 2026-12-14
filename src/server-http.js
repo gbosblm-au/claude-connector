@@ -812,7 +812,10 @@ if (MEMORY_ENABLED) {
     MEMORY_TOOL_NAMES = memMod.MEMORY_TOOL_NAMES;
     dispatchMemoryTool = memMod.dispatchMemoryTool;
     initMemorySubsystem = memMod.initMemorySubsystem;
-    getMemoryHealthSnapshot = async () => memMod.getMemoryHealthSnapshot();
+    // v13.62.0 (WORK-ORDER-2026-12-14-02 A-R5): synchronous. Until v13.62.0 this
+    // wrapper was async and both /health readers used its result as a value,
+    // so the snapshot was a Promise.
+    getMemoryHealthSnapshot = () => memMod.getMemoryHealthSnapshot();
     memoryAdminDumpHandler = adminMod.adminDumpHandler;
     await initMemorySubsystem();
     log("info", "[memory] subsystem ENABLED");
@@ -2120,14 +2123,24 @@ function buildReadinessChecks() {
   // The memory subsystem, when enabled. Reported but not fatal: the connector
   // serves ~60 tools and only six of them are memory tools, so a memory outage
   // should not remove the whole instance from rotation.
+  // v13.62.0 (WORK-ORDER-2026-12-14-02 A-R5): for the gateway store this is the
+  // boot reachability probe, named as one; it checks no account, so it is not
+  // reported as a memory health check. The SQLite store keeps its check.
   if (MEMORY_ENABLED) {
+    const memorySnap = getMemoryHealthSnapshot();
+    const reachability = Boolean(memorySnap && memorySnap.kind === 'reachability');
     checks.push({
-      name: 'memory',
+      name: reachability ? 'memory_gateway_reachability' : 'memory',
       critical: false,
       run: () => {
-        const snapshot = getMemoryHealthSnapshot();
-        if (snapshot && snapshot.healthy === false) {
-          throw new Error(snapshot.error || 'memory subsystem reports unhealthy');
+        if (reachability) {
+          if (memorySnap.reachable === false) {
+            throw new Error(`gateway did not answer the boot reachability probe (${memorySnap.error || 'no response'}); no account or memory row is checked by this probe`);
+          }
+          return true;
+        }
+        if (memorySnap && memorySnap.healthy === false) {
+          throw new Error(memorySnap.error || 'memory subsystem reports unhealthy');
         }
         return true;
       },

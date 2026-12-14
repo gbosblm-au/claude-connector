@@ -1,4 +1,4 @@
-// src/tests/wo-2026-12-14-01.test.js  (claude-connector v13.60.0; CHANGED 13.61.0)
+// src/tests/wo-2026-12-14-01.test.js  (claude-connector v13.60.0; CHANGED 13.61.0, 13.62.0)
 // ---------------------------------------------------------------------------
 // WORK-ORDER-2026-12-14-01, "the admission gate and what selection is actually
 // doing", revision 2, first pass (R9): R1, R2, R4, R6, R7 and Part L (R10,
@@ -359,7 +359,9 @@ describe( 'Part L: the volume search and R12 (scripts/wo-2026-12-14-01-ceiling-s
     assert.ok( report.c13.empty, JSON.stringify( report.c13 ) );
     assert.equal( report.r12.found, 1 );
     assert.equal( report.r12.applied, false );
-    assert.match( report.r12.after_paragraph, /^Measurement is wanted: .* The report is read-only\. Counting is not scoring\.$/ );
+    // CHANGED 13.62.0 (WORK-ORDER-2026-12-14-02 B-R2): the corrected sentence.
+    assert.match( report.r12.after_paragraph, /^The aggregate the loaded set costs is now reported beside those: .* never a decision\. Counting is not scoring\.$/ );
+    assert.equal( report.r12.safe_to_apply, true );
     assert.equal( readFileSync( join( ava, 'modules/meta/meta-dispatch-immutability.md' ), 'utf8' ), before, 'the dry run wrote nothing' );
   } );
 
@@ -367,7 +369,9 @@ describe( 'Part L: the volume search and R12 (scripts/wo-2026-12-14-01-ceiling-s
     const { ava } = volume( { modules: SEARCH_MODULES( 'We are at 61 modules against a\n40,000-token budget with no published headroom figure, and that number should exist.' ) } );
     const file = join( ava, 'modules/meta/meta-dispatch-immutability.md' );
     const before = readFileSync( file, 'utf8' );
-    const { code, report } = await CS.runCeilingSearch( { avaDir: ava, skipCompile: true, applyR12: true } );
+    // CHANGED 13.62.0 (P3): --apply-r12 needs Brian's ruling naming the module.
+    const RULING = 'Brian, 2026-12-14: apply R12 to meta-dispatch-immutability.';
+    const { code, report } = await CS.runCeilingSearch( { avaDir: ava, skipCompile: true, applyR12: true, ruling: RULING } );
     assert.equal( code, 0, JSON.stringify( report.r12 ) );
     assert.equal( report.r12.applied, true );
     const after = readFileSync( file, 'utf8' );
@@ -380,7 +384,7 @@ describe( 'Part L: the volume search and R12 (scripts/wo-2026-12-14-01-ceiling-s
     assert.equal( ledger.length, 1 );
     assert.deepEqual( [ ledger[ 0 ].kind, ledger[ 0 ].action ], [ 'module', 'overwrite' ] );
     // Run again: the sentence is gone, so nothing is written (exit 4).
-    const again = await CS.runCeilingSearch( { avaDir: ava, skipCompile: true, applyR12: true } );
+    const again = await CS.runCeilingSearch( { avaDir: ava, skipCompile: true, applyR12: true, ruling: RULING } );
     assert.deepEqual( [ again.code, again.report.r12.found, again.report.r12.applied ], [ 4, 0, false ] );
     assert.equal( readFileSync( file, 'utf8' ), after );
   } );
@@ -395,10 +399,13 @@ describe( 'Part L: the volume search and R12 (scripts/wo-2026-12-14-01-ceiling-s
     assert.match( r2.report.r12.why, /not registered/ );
   } );
 
+  // CHANGED 13.62.0 (B-R2, B-R4): the duplicate is now a clause of the
+  // corrected sentence, and a duplicate makes the plan unsafe to apply.
   test( 'R12: a replacement sentence the paragraph already holds is named before anything is written', () => {
-    const text = `Intro.\n\n${ CS.R12_SENTENCE } The report is read-only.\n`;
+    const text = `Intro.\n\n${ CS.R12_SENTENCE } It is a measurement, not a score against a ceiling.\n`;
     const p = CS.planR12( text );
     assert.equal( p.found, 1 );
-    assert.deepEqual( p.duplicates, [ 'The report is read-only.' ] );
+    assert.deepEqual( p.duplicates, [ 'it is a measurement, not a score against a ceiling.' ] );
+    assert.equal( p.safe, false );
   } );
 } );

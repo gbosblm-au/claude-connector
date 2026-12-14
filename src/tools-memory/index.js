@@ -7,7 +7,8 @@
 //      TS_CLIENT_API_KEY are set. Every memory_* tool routes to the gateway's
 //      /memory/* endpoints (routes/memory.js), which is the store the gateway's
 //      recall (memory_search over search_norm) reads. The account is the
-//      per-call user the gateway sends, else TS_CLIENT_USER_ID.
+//      tenant and user the gateway sends with each call, and nothing else
+//      (v13.62.0, WORK-ORDER-2026-12-14-02 Part A).
 //   2. SQLite fallback - when MEMORY_AUTH_TOKEN is set (legacy / local dev).
 //      Original behaviour unchanged.
 //   3. Disabled - when neither is configured.
@@ -18,7 +19,6 @@
 // touched (M7), and the boot line labels it deprecated when its variables are
 // still set.
 
-import { resolveMemoryUserId } from '../utils/callContext.js';
 import { log } from '../utils/logger.js';
 import { asToolResult, formatToolError } from './errors.js';
 
@@ -36,7 +36,7 @@ import {
   handleWpMemoryList,
   handleWpMemoryGetSessionContext,
   handleWpMemoryRecheckDue,
-  getWpMemoryHealthSnapshot,
+  probeGatewayReachability,
 } from './wp-memory.js';
 
 export {
@@ -53,6 +53,9 @@ export {
 // Which store is active for this deployment.
 // Resolved once at initMemorySubsystem() time.
 let _activeStore = 'disabled'; // 'gateway' | 'sqlite' | 'disabled'
+// v13.62.0 (A-R5): the boot reachability probe, reported on /health without a
+// network call per request.
+let _gatewayProbe = null;
 
 /**
  * Initialise the memory subsystem. Called once at server boot by server-http.js.
@@ -71,33 +74,47 @@ export function gatewayMemoryConfigured(env = process.env) {
 
 /**
  * The boot lines for the memory store (M1, M5): which store, selected by which
- * variables, for which account, with its visible rows and fold versions; and,
- * when the WordPress variables are still set, that store labelled deprecated.
- * Pure: from the configuration and one health snapshot.
+ * variables; whose account (the gateway's, per call); what the reachability
+ * probe found and did not verify; and, when the WordPress variables are still
+ * set, that store labelled deprecated. Pure.
+ *
+ * v13.62.0 (WORK-ORDER-2026-12-14-02 A-R1, A-R5): the boot names no account,
+ * because the process has none: each memory call acts for the tenant and user
+ * its gateway request carries. The rows and fold versions the boot used to
+ * report were read under an account; with none, they were never measured, and
+ * the boot does not claim them.
  *
  * @param {object} o
  * @param {object} o.env
- * @param {object|null} o.snap   getWpMemoryHealthSnapshot(), or null when not taken.
- * @param {{ ok: boolean, userId?: number, source?: string, reason?: string }} o.who  resolveMemoryUserId().
+ * @param {object|null} o.probe  probeGatewayReachability(), or null when not taken.
  * @returns {string[]}
  */
-export function memoryBootLines({ env, snap, who }) {
+export function memoryBootLines({ env, probe }) {
   const url = String(env.TS_TENANT_GATEWAY_URL || '').replace(/\/$/, '');
   const lines = [];
-  const account = who && who.ok ? `user ${who.userId} (${who.source})` : `no account named (${who ? who.reason : 'not resolved'}): calls are refused until TS_CLIENT_USER_ID is set or a gateway call names one`;
-  lines.push(`[memory] store=gateway-postgres: the gateway's Postgres memory table via ${url}/memory (selected by TS_TENANT_GATEWAY_URL + TS_CLIENT_API_KEY); account ${account}`);
-  if (snap && snap.enabled) {
-    const folds = Array.isArray(snap.norm_versions)
-      ? snap.norm_versions.map((v) => `${v.norm_version === null ? 'unfolded' : `fold ${v.norm_version}`}: ${v.count}`).join(', ')
-      : 'fold versions not reported (the gateway is older than 2.432.0)';
-    lines.push(`[memory] recall surface: ${snap.table || 'memory'} table, ${snap.entry_count} row(s) visible to this account${snap.scope ? ` (${snap.scope})` : ''}; ${folds}`);
-  } else if (snap) {
-    lines.push(`[memory] recall surface not measured: ${snap.error || 'the stats call failed'}. Tools will surface the error on first call.`);
-  }
+  lines.push(`[memory] store=gateway-postgres: the gateway's Postgres memory table via ${url}/memory (selected by TS_TENANT_GATEWAY_URL + TS_CLIENT_API_KEY); `
+    + 'account: the tenant and user the gateway sends with each call. None is configured in this process; a call without one is refused before anything is sent (MEMORY_IDENTITY_UNAVAILABLE)');
+  if (probe) lines.push(reachabilityLine(probe));
   if (String(env.AVA_MEMORY_WP_URL || '').trim()) {
     lines.push(`[memory] WordPress store at ${String(env.AVA_MEMORY_WP_URL).replace(/\/$/, '')}: DEPRECATED. Not read, written or pinged by this connector from 13.59.0 (WORK-ORDER-2026-12-13-03 Amendment 1); left intact (M7). Remove AVA_MEMORY_WP_URL and AVA_MEMORY_WP_KEY once its records are accounted for.`);
   }
   return lines;
+}
+
+/**
+ * One line for the reachability probe (A-R5): what was asked, the answer, and
+ * what it does not verify. Labelled so it cannot be read as a memory health
+ * check. Pure.
+ *
+ * @param {object} probe  probeGatewayReachability().
+ * @returns {string}
+ */
+export function reachabilityLine(probe) {
+  const head = '[memory] gateway reachability probe (not a memory health check: it names no account)';
+  const result = probe.reachable
+    ? `${probe.url} answered ${probe.status} in ${probe.ms} ms`
+    : `${probe.url || 'the gateway'} did not answer: ${probe.error || 'no response'}`;
+  return `${head}: ${result}. Not verified: ${probe.not_verified.join('; ')}.`;
 }
 
 export async function initMemorySubsystem({
@@ -109,18 +126,9 @@ export async function initMemorySubsystem({
 
   if (gatewayMemoryConfigured()) {
     _activeStore = 'gateway';
-    const who = resolveMemoryUserId();
-    // The stats call needs an account; without one it is not made, and the
-    // line says why rather than reporting a failure.
-    let snap = null;
-    if (who.ok) {
-      try {
-        snap = await getWpMemoryHealthSnapshot();
-      } catch (err) {
-        snap = { enabled: false, error: err.message };
-      }
-    }
-    for (const line of memoryBootLines({ env: process.env, snap, who })) log(snap && !snap.enabled ? 'warn' : 'info', line);
+    // v13.62.0 (A-R5): a reachability probe, not an account-less stats call.
+    _gatewayProbe = await probeGatewayReachability();
+    for (const line of memoryBootLines({ env: process.env, probe: _gatewayProbe })) log(_gatewayProbe.reachable ? 'info' : 'warn', line);
     return;
   }
 
@@ -248,10 +256,24 @@ export const MEMORY_TOOL_NAMES = new Set([
 ]);
 
 /**
- * Health snapshot for the /health endpoint.
+ * The memory store's state for the /health endpoint. Synchronous: no network
+ * call per /health request.
+ *
+ * v13.62.0 (WORK-ORDER-2026-12-14-02 A-R5): for the gateway store it is the
+ * boot reachability probe, kind 'reachability', with what it did not verify;
+ * it is not a health check of any account. Until v13.62.0 this function was
+ * async and server-http.js read its result synchronously, so /health's
+ * `memory` field was an unresolved Promise (serialised as {}) and each request
+ * also fired the refused stats call.
+ *
+ * @returns {object}
  */
-export async function getMemoryHealthSnapshot() {
-  if (_activeStore === 'gateway') return getWpMemoryHealthSnapshot();
+export function getMemoryHealthSnapshot() {
+  if (_activeStore === 'gateway') {
+    return _gatewayProbe
+      ? { enabled: true, ..._gatewayProbe }
+      : { enabled: true, kind: 'reachability', health_check_of_an_account: false, store: 'gateway-postgres', reachable: null, error: 'not probed yet' };
+  }
   if (_activeStore === 'sqlite') return _sqliteHealth();
   return { enabled: false, store: 'disabled' };
 }

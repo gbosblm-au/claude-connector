@@ -44,10 +44,17 @@ import { handleMemoryGetSessionContext } from '../tools-memory/memory-get-sessio
 import { handleMemoryRecheckDue } from '../tools-memory/memory-recheck-due.js';
 import { adminDumpHandler } from '../tools-memory/admin.js';
 import { startTtlWorker, stopTtlWorker } from '../tools-memory/ttlExpiry.js';
-import {
-  handleWpMemoryWrite, handleWpMemoryRead, handleWpMemorySearch, handleWpMemoryList,
-  handleWpMemoryGetSessionContext, handleWpMemoryRecheckDue,
-} from '../tools-memory/wp-memory.js';
+import * as WPM from '../tools-memory/wp-memory.js';
+import { runWithCallContext } from '../utils/callContext.js';
+// CHANGED 13.62.0 (WORK-ORDER-2026-12-14-02 A-R1, A-R2): until 13.62.0 these calls took their account from a process-wide variable; there is none now. Each runs inside the gateway request context a proxied call carries.
+const GATEWAY_CONTEXT = { tenant_id: 'tenant-test', user_id: 7 };
+const inContext = ( fn ) => ( args ) => runWithCallContext( GATEWAY_CONTEXT, () => fn( args ) );
+const handleWpMemoryWrite = inContext( WPM.handleWpMemoryWrite );
+const handleWpMemoryRead = inContext( WPM.handleWpMemoryRead );
+const handleWpMemorySearch = inContext( WPM.handleWpMemorySearch );
+const handleWpMemoryList = inContext( WPM.handleWpMemoryList );
+const handleWpMemoryGetSessionContext = inContext( WPM.handleWpMemoryGetSessionContext );
+const handleWpMemoryRecheckDue = inContext( WPM.handleWpMemoryRecheckDue );
 import { MEMORY_TOOL_NAMES } from '../tools-memory/index.js';
 import { ALL_MEMORY_TOOL_DEFINITIONS } from '../tools-memory/definitions.js';
 
@@ -295,15 +302,12 @@ describe( 'H-6 / H-10 on the WordPress/tenant path (wp-memory.js)', () => {
     process.env.TS_CLIENT_MODE = 'tenant';
     process.env.TS_TENANT_GATEWAY_URL = `http://127.0.0.1:${ server.address().port }`;
     process.env.TS_CLIENT_API_KEY = 'test-key-not-a-secret';
-    // v13.41.0: Gateway 2.277.0 refuses a tenant memory call that names no account.
-    process.env.TS_CLIENT_USER_ID = '7';
   } );
   after( async () => {
     await new Promise( ( r ) => server.close( r ) );
     delete process.env.TS_CLIENT_MODE;
     delete process.env.TS_TENANT_GATEWAY_URL;
     delete process.env.TS_CLIENT_API_KEY;
-    delete process.env.TS_CLIENT_USER_ID;
   } );
   beforeEach( () => {
     calls.length = 0;

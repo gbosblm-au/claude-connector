@@ -1,6 +1,6 @@
 {
   "name": "claude-connector",
-  "version": "13.61.0",
+  "version": "13.63.0",
   "description": "MCP server for Claude with persistent memory, real-time web search, news search, LinkedIn connections lookup, TrueSource outreach email send/tracking/scheduling, Google Drive/Calendar/Sheets integration, Slack/Teams messaging, inbound webhooks, WordPress publishing, image search/download, psychology assessment, plus comprehensive statistical analysis and machine learning + multi-tenant client gateway support",
   "type": "module",
   "main": "src/index.js",
@@ -51,6 +51,9 @@
     "wo-2026-12-13-02:entry-update": "node scripts/wo-2026-12-13-02-entry-update.mjs",
     "wo-2026-12-14-01:mutations": "node scripts/verify-wo-2026-12-14-01-mutations.mjs",
     "wo-2026-12-14-01:ceiling-search": "node scripts/wo-2026-12-14-01-ceiling-search.mjs",
+    "wo-2026-12-14-02:residue-search": "node scripts/wo-2026-12-14-02-residue-search.mjs",
+    "wo-2026-12-14-02:selection-census": "node scripts/wo-2026-12-14-02-selection-census.mjs",
+    "wo-2026-12-14-02:mutations": "node scripts/verify-wo-2026-12-14-02-mutations.mjs",
     "mandatory-load-gate": "node scripts/mandatory-load-gate.mjs",
     "test:module-read": "node src/tests/module-read-resolve.test.js",
     "test:module-files": "node --test src/tests/module-files.test.js",

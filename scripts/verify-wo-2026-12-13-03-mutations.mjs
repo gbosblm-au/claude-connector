@@ -113,8 +113,13 @@ const MUTATIONS = [
     "  const gatewayUrl = (env.AVA_MEMORY_WP_URL || env.TS_TENANT_GATEWAY_URL || '').replace(/\\/$/, '');" ),
   m( 'C-M3', 'the WordPress store is not labelled deprecated', TM, 'the boot lines name the store', MEM,
     "  if (String(env.AVA_MEMORY_WP_URL || '').trim()) {", '  if (false) {' ),
-  m( 'C-M3', 'the fold versions are dropped', TM, 'the boot init reads the gateway', WPM,
-    '      norm_versions: Array.isArray(result.norm_versions) ? result.norm_versions : null,', '      norm_versions: null,' ),
+  // CHANGED (13.62.0, WORK-ORDER-2026-12-14-02 A-R5): the boot no longer reads
+  // rows and fold versions, because it has no account to read them under; it
+  // reports a reachability probe and what that probe did not verify. The
+  // mutation that dropped the fold versions has nothing left to drop, so this
+  // one drops the statement of what was not verified.
+  m( 'C-M3', 'the reachability line stops saying what it did not verify', TM, 'the boot lines name the store', MEM,
+    "  return `${head}: ${result}. Not verified: ${probe.not_verified.join('; ')}.`;", '  return `${head}: ${result}.`;' ),
   m( 'M4', 'an ava_memory tool is advertised again', TM, 'the three ava_memory', SRV,
     '  // ---------- Ava Memory Sync (v10.1.0): retired in v13.59.0 ----------\n',
     "  // ---------- Ava Memory Sync (v10.1.0): retired in v13.59.0 ----------\n  ...([].length ? ['ava_memory_backup'] : []),\n" ),

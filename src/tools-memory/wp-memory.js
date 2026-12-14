@@ -16,7 +16,6 @@
 // are session-boundary events, not per-turn calls. The gain — permanent
 // storage independent of Railway uptime — outweighs the latency cost.
 
-import { log } from '../utils/logger.js';
 import {
   memoryWriteSchema,
   memoryReadSchema,
@@ -30,8 +29,9 @@ import {
 import { ToolError } from './errors.js';
 // v13.39.0 (TENAX-2026-10-15-01 H-6, H-10): the shared write guard.
 import { guardMemoryWrite, redactDeepForInjection } from './memoryWriteGuard.js';
-// v13.41.0 (Gateway WO-ISO-276-001 A3): the account each tenant-mode memory
-// call acts for, from the per-call context or TS_CLIENT_USER_ID.
+// v13.41.0 (Gateway WO-ISO-276-001 A3): the account each memory call acts
+// for. v13.62.0 (WORK-ORDER-2026-12-14-02 A-R2): only the tenant and user the
+// gateway sends with the request; no environment variable names one.
 import { resolveMemoryUserId } from '../utils/callContext.js';
 
 /* =========================================================================
@@ -79,8 +79,21 @@ export function getGatewayConfig(env = process.env) {
  *
  * The gateway endpoints expect { api_key, user_id, ...payload } in the POST body.
  * The gateway validates the key, resolves the tenant_id, and namespaces the record.
+ *
+ * v13.62.0 (WORK-ORDER-2026-12-14-02 A-R2, A-R4): the identity is resolved
+ * first, from the request's gateway context, and a call without one is
+ * refused here with its caller named; nothing is sent and the configuration
+ * is not read. `caller` is the tool (or probe) asking.
+ *
+ * @param {string} path
+ * @param {object} [options]
+ * @param {string} [caller]
  */
-async function wpFetch(path, options = {}) {
+async function wpFetch(path, options = {}, caller = 'memory call') {
+    const who = resolveMemoryUserId(caller);
+    if (!who.ok) {
+      throw new ToolError(who.code, who.reason, 400);
+    }
     const { gatewayUrl, apiKey } = getGatewayConfig();
     // Remap owner memory paths to gateway memory paths
     // e.g. /write -> /memory/write, /read -> /memory/read
@@ -95,17 +108,9 @@ async function wpFetch(path, options = {}) {
     body.api_key = apiKey;
 
     // v13.41.0 (Gateway WO-ISO-276-001 A3): name the account. Gateway 2.277.0
-    // refuses a memory request without one (it used to fall back to every
-    // tenant-wide and ownerless row). Refused here, before anything is sent,
-    // when no account can be named; the reason says how to name one.
-    const who = resolveMemoryUserId();
-    if (!who.ok) {
-      throw new ToolError(
-        'TENANT_USER_REQUIRED',
-        `Tenant memory refused: ${who.reason}. Set TS_CLIENT_USER_ID to the gateway account this connector acts for, or call through the gateway, which supplies it per call.`,
-        400,
-      );
-    }
+    // refuses a memory request without one. v13.62.0: the account is the
+    // gateway context's user, resolved above before any configuration was
+    // read; the gateway checks it is an account on the api key's tenant.
     body.user_id = who.userId;
 
     let res;
@@ -176,9 +181,9 @@ export async function handleWpMemoryWrite(rawArgs) {
   let scopeCount;
   try {
     const [stats, listed] = await Promise.all([
-      // Same call shapes as getWpMemoryHealthSnapshot and handleWpMemoryList.
-      wpFetch('/stats'),
-      wpFetch('/list?include_value=true'),
+      // Same call shapes as the /stats and handleWpMemoryList calls.
+      wpFetch('/stats', {}, 'memory_write'),
+      wpFetch('/list?include_value=true', {}, 'memory_write'),
     ]);
     // /stats counts every visible row; /list is bounded, so the true count
     // goes to the guard separately and the ceiling sees it even when the
@@ -186,6 +191,9 @@ export async function handleWpMemoryWrite(rawArgs) {
     scopeCount = (stats.categories || []).reduce((n, r) => n + (parseInt(r.count, 10) || 0), 0);
     scopeRows = (listed.entries || []).map((e) => ({ category: e.category, key: e.key ?? e.key_name, value: e.value, updated_at: e.updated_at }));
   } catch (err) {
+    // v13.62.0 (A-R4): an identity refusal is reported as itself, not as an
+    // unreadable store.
+    if (err && typeof err.code === 'string' && err.code.startsWith('MEMORY_IDENTITY_')) throw err;
     throw new ToolError('MEMORY_GUARD_UNAVAILABLE',
       `Refused: the memory store's current entries could not be read to check this write (${err.message}). Nothing was stored; try again.`, 503);
   }
@@ -229,7 +237,7 @@ export async function handleWpMemoryWrite(rawArgs) {
   const result = await wpFetch('/upsert', {
     method:  'POST',
     body:    JSON.stringify(body),
-  });
+  }, 'memory_write');
 
   return {
     success:    true,
@@ -252,7 +260,7 @@ export async function handleWpMemoryRecheckDue(rawArgs) {
   if (!parsed.success) {
     throw new ToolError('VALIDATION_ERROR', 'Invalid input for memory_recheck_due.', 400, parsed.error.flatten());
   }
-  const result = await wpFetch(`/recheck-due?limit=${parsed.data.limit}`);
+  const result = await wpFetch(`/recheck-due?limit=${parsed.data.limit}`, {}, 'memory_recheck_due');
   return {
     entries: redactDeepForInjection(result.entries || []),
     count: result.count ?? (result.entries || []).length,
@@ -286,7 +294,7 @@ export async function handleWpMemoryRead(rawArgs) {
   if (args.tags && args.tags.length > 0) params.set('tags', args.tags.join(','));
   if (args.limit)    params.set('limit', String(args.limit));
 
-  const result = await wpFetch(`/read?${params.toString()}`);
+  const result = await wpFetch(`/read?${params.toString()}`, {}, 'memory_read');
 
   // v13.39.0 (H-6): redaction before injection, as on the SQLite store.
   return {
@@ -313,7 +321,7 @@ export async function handleWpMemorySearch(rawArgs) {
       category: args.category ?? null,
       limit:    args.limit,
     }),
-  });
+  }, 'memory_search');
 
   // v13.53.0 (WORK-ORDER-2026-12-03-03 E1.3, E1.4, E1.5; gateway 2.405.0):
   // what the gateway's search did travels with its entries. Until 13.52.0
@@ -349,7 +357,7 @@ export async function handleWpMemoryDelete(rawArgs) {
     key_name: args.key,
   });
 
-  const result = await wpFetch(`/delete?${params.toString()}`, { method: 'DELETE' });
+  const result = await wpFetch(`/delete?${params.toString()}`, { method: 'DELETE' }, 'memory_delete');
 
   return {
     success: true,
@@ -374,7 +382,7 @@ export async function handleWpMemoryList(rawArgs) {
   if (args.category)     params.set('category', args.category);
   if (args.include_value) params.set('include_value', 'true');
 
-  const result = await wpFetch(`/list?${params.toString()}`);
+  const result = await wpFetch(`/list?${params.toString()}`, {}, 'memory_list');
 
   return {
     entries:     redactDeepForInjection(result.entries || []),
@@ -398,7 +406,7 @@ export async function handleWpMemoryGetSessionContext(rawArgs) {
   if (args.context_hint)        params.set('context_hint', args.context_hint);
   if (args.conversations_limit) params.set('conversations_limit', String(args.conversations_limit));
 
-  const result = await wpFetch(`/session-context?${params.toString()}`);
+  const result = await wpFetch(`/session-context?${params.toString()}`, {}, 'memory_get_session_context');
 
   // Return the response in the exact shape the connector's callers expect.
   //
@@ -432,32 +440,63 @@ export async function handleWpMemoryGetSessionContext(rawArgs) {
 }
 
 /* =========================================================================
-   Health snapshot (used by /health endpoint in server-http.js)
+   Gateway reachability probe (boot; reported on /health)
    ========================================================================= */
 
-export async function getWpMemoryHealthSnapshot() {
-  // v13.59.0 (Amendment 1, M5): the store that answers queries, named, with
-  // its visible row count and fold versions (Gateway 2.432.0 /memory/stats
-  // adds both; an older gateway sends categories only, and the line says so).
+/** What the reachability probe does not establish (A-R5), stated on every report. */
+export const REACHABILITY_NOT_VERIFIED = Object.freeze([
+  'the api key (TS_CLIENT_API_KEY) or the tenant it names',
+  'any account',
+  'any memory row, count or fold version',
+]);
+
+/**
+ * A tenant-level reachability probe of the gateway this connector's memory
+ * uses (v13.62.0, WORK-ORDER-2026-12-14-02 A-R5, A.3).
+ *
+ * Until v13.62.0 the boot and every /health request took a "health snapshot"
+ * by calling /memory/stats. That call names an account, and a boot or a
+ * /health request has no request context and so no account: it was refused
+ * every time ("[memory] health snapshot failed: Tenant memory refused: no
+ * account is named"), which logged as a failed health check when nothing was
+ * wrong. A.3's falsifier held: the failing call was a probe with no
+ * legitimate per-call context, not a memory call, so the repair is this
+ * reclassification alone. A check that cannot name an account is not a
+ * memory health check, so this is not reported as one.
+ *
+ * It asks the gateway's unauthenticated GET /health/live (Gateway server.js)
+ * whether the configured gateway answers. It sends no api key and calls no
+ * /memory route (A-R2: no memory call reaches the network without a
+ * resolved tenant and user). REACHABILITY_NOT_VERIFIED is in every result.
+ * Never throws.
+ *
+ * @param {object} [o]
+ * @param {Function} [o.fetchImpl]
+ * @param {number} [o.timeoutMs]
+ * @param {object} [o.env]
+ * @returns {Promise<object>}
+ */
+export async function probeGatewayReachability({ fetchImpl = fetch, timeoutMs = 5000, env = process.env } = {}) {
+  const base = {
+    kind:                     'reachability',
+    health_check_of_an_account: false,
+    store:                    'gateway-postgres',
+    probed_at:                new Date().toISOString(),
+    not_verified:             [...REACHABILITY_NOT_VERIFIED],
+  };
+  let gatewayUrl;
   try {
-    const result = await wpFetch('/stats');
-    const byCategory = {};
-    let total = 0;
-    for (const row of result.categories || []) {
-      byCategory[row.category] = parseInt(row.count, 10);
-      total += byCategory[row.category];
-    }
-    return {
-      enabled:       true,
-      store:         'gateway-postgres',
-      table:         typeof result.table === 'string' ? result.table : 'memory',
-      entry_count:   Number.isInteger(result.rows) ? result.rows : total,
-      by_category:   byCategory,
-      norm_versions: Array.isArray(result.norm_versions) ? result.norm_versions : null,
-      scope:         typeof result.scope === 'string' ? result.scope : null,
-    };
+    ({ gatewayUrl } = getGatewayConfig(env));
   } catch (err) {
-    log('warn', `[memory] health snapshot failed: ${err.message}`);
-    return { enabled: false, store: 'gateway-postgres', error: err.message };
+    return { ...base, url: null, reachable: false, status: null, ms: null, error: err.message };
+  }
+  const url = `${gatewayUrl}/health/live`;
+  const started = Date.now();
+  try {
+    const res = await fetchImpl(url, { method: 'GET', signal: AbortSignal.timeout(timeoutMs) });
+    return { ...base, url, reachable: res.ok, status: res.status, ms: Date.now() - started,
+      ...(res.ok ? {} : { error: `the gateway answered ${res.status}` }) };
+  } catch (err) {
+    return { ...base, url, reachable: false, status: null, ms: Date.now() - started, error: err.message };
   }
 }

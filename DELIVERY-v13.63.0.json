@@ -1,0 +1,48 @@
+{
+ "version": "13.63.0",
+ "previous": "13.62.0",
+ "work_orders": [
+  "WORK-ORDER-2026-12-14-02 Part C: C-R4, C-R5"
+ ],
+ "instruction_quoted": "Can you make the attached changes. Produce archives with changed files and full archives wherever changes have been applied.",
+ "deploy_order": "After 13.62.0 is live and measured on compiles of its own (D-R1, Part H), and after the C-R6 census is taken.",
+ "companion_release": "None.",
+ "changed_files": {
+  "src/tools/skill-modular.js": "C-R4: phrases and subjects through keywordAtTokenBoundary, with the non-string guard; CRLF kept",
+  "src/tests/wo-2026-12-14-02-pass2.test.js": "NEW: 6 tests (C-R4, C-R5)",
+  "src/tests/wo-2026-12-14-01-pass2.test.js": "CHANGED: the substring-phrase test becomes the token-boundary phrase test (renamed, same count)",
+  "src/tests/always-load-census.test.js": "CHANGED: hash pin names 13.63.0",
+  "scripts/verify-wo-2026-12-14-02-mutations.mjs": "CHANGED: 5 mutations added (31)",
+  "package.json": "13.63.0",
+  "CHANGELOG-v13.63.0.md": "NEW",
+  "DELIVERY-v13.63.0.json": "NEW"
+ },
+ "full_suite": {
+  "runner": "node cc_suite.mjs <tree> <out.json> 2 (one process per test file), node v22.23.5",
+  "before": {
+   "artifact": "13.62.0 (this delivery)",
+   "files": 101,
+   "tests": 1720,
+   "pass": 1662,
+   "fail": 41,
+   "skipped": 17
+  },
+  "after": {
+   "artifact": "13.63.0",
+   "files": 102,
+   "tests": 1726,
+   "pass": 1668,
+   "fail": 41,
+   "skipped": 17
+  },
+  "net_new_failures": 0,
+  "executed_delta": "+6, all in src/tests/wo-2026-12-14-02-pass2.test.js; every other file identical in counts and failure names",
+  "baseline_red_carried": 41
+ },
+ "c_r5_red_on_previous": "the new test file run against 13.62.0: 4 of 6 fail (the four that pin C-R4); the two preservation tests pass on both",
+ "mutation_runner": {
+  "this_order": "31/31 red, controls green",
+  "earlier_verifiers": "identical to 13.62.0"
+ },
+ "line_endings": "skill-modular.js stays CRLF."
+}

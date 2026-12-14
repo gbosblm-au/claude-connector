@@ -27,7 +27,9 @@
  *                  WordPress-routed write left outside the recall surface
  *
  * Environment: AVA_MEMORY_WP_URL, AVA_MEMORY_WP_KEY; for the comparison,
- * TS_TENANT_GATEWAY_URL, TS_CLIENT_API_KEY and TS_CLIENT_USER_ID (or --user).
+ * TS_TENANT_GATEWAY_URL and TS_CLIENT_API_KEY, and --user N naming the
+ * account to compare (CHANGED 13.62.0, WORK-ORDER-2026-12-14-02 A-R1: no
+ * environment variable names an account).
  *
  *   node scripts/wordpress-memory-census.mjs [--user N] [--wordpress-only] [--json out.json]
  *
@@ -157,9 +159,9 @@ async function main( argv ) {
   if ( ! wpUrl || ! wpKey ) { console.error( 'AVA_MEMORY_WP_URL and AVA_MEMORY_WP_KEY are needed to read the WordPress store.' ); return 2; }
   const gwUrl = process.env.TS_TENANT_GATEWAY_URL || '';
   const gwKey = process.env.TS_CLIENT_API_KEY || '';
-  const user = o.user ?? ( /^[1-9]\d*$/.test( String( process.env.TS_CLIENT_USER_ID || '' ) ) ? Number( process.env.TS_CLIENT_USER_ID ) : null );
+  const user = o.user ?? null;
   if ( ! o.wordpressOnly && ( ! gwUrl || ! gwKey || ! user ) ) {
-    console.error( 'TS_TENANT_GATEWAY_URL, TS_CLIENT_API_KEY and an account (TS_CLIENT_USER_ID or --user) are needed for the comparison; or pass --wordpress-only.' );
+    console.error( 'TS_TENANT_GATEWAY_URL, TS_CLIENT_API_KEY and --user N (the account to compare) are needed for the comparison; or pass --wordpress-only.' );
     return 2;
   }
   let report;

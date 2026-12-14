@@ -30,7 +30,11 @@ import { test, before, after } from "node:test";
 import assert from "node:assert/strict";
 import { createServer } from "node:http";
 
-import { handleWpMemoryGetSessionContext } from "../tools-memory/wp-memory.js";
+import { handleWpMemoryGetSessionContext as rawSessionContext } from "../tools-memory/wp-memory.js";
+import { runWithCallContext } from "../utils/callContext.js";
+
+// CHANGED 13.62.0 (WORK-ORDER-2026-12-14-02 A-R1, A-R2): until 13.62.0 these calls took their account from a process-wide variable; there is none now. Each runs inside the gateway request context a proxied call carries.
+const handleWpMemoryGetSessionContext = (args) => runWithCallContext({ tenant_id: "tenant-test", user_id: 7 }, () => rawSessionContext(args));
 
 let server = null;
 let lastPath = "";
@@ -98,8 +102,6 @@ before(async () => {
   process.env.TS_CLIENT_MODE = "tenant";
   process.env.TS_TENANT_GATEWAY_URL = `http://127.0.0.1:${port}`;
   process.env.TS_CLIENT_API_KEY = "test-key-not-a-secret";
-  // v13.41.0: Gateway 2.277.0 refuses a tenant memory call that names no account.
-  process.env.TS_CLIENT_USER_ID = "7";
 });
 
 after(async () => {
@@ -107,7 +109,6 @@ after(async () => {
   delete process.env.TS_CLIENT_MODE;
   delete process.env.TS_TENANT_GATEWAY_URL;
   delete process.env.TS_CLIENT_API_KEY;
-  delete process.env.TS_CLIENT_USER_ID;
 });
 
 test("the tiered array survives the response whitelist", async () => {

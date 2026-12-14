@@ -42,7 +42,10 @@ const FIXTURE = JSON.parse( readFileSync( join( HERE, 'fixtures', 'memory-guard-
 const G = await import( '../tools-memory/memoryWriteGuard.js' );
 const { initDb, getDb, closeDb } = await import( '../tools-memory/db.js' );
 const { handleMemoryWrite } = await import( '../tools-memory/memory-write.js' );
-const { handleWpMemoryWrite } = await import( '../tools-memory/wp-memory.js' );
+const { handleWpMemoryWrite: rawWpWrite } = await import( '../tools-memory/wp-memory.js' );
+const { runWithCallContext } = await import( '../utils/callContext.js' );
+// CHANGED 13.62.0 (WORK-ORDER-2026-12-14-02 A-R1, A-R2): until 13.62.0 these calls took their account from a process-wide variable; there is none now. Each runs inside the gateway request context a proxied call carries.
+const handleWpMemoryWrite = ( args ) => runWithCallContext( { tenant_id: 'tenant-test', user_id: 7 }, () => rawWpWrite( args ) );
 
 /** The matches of `re` that start in code, not in a comment or a string. */
 function codeMatches( rel, re ) {
@@ -140,15 +143,12 @@ describe( 'C-VAR-READS on the WordPress/tenant path: refused here, before the ga
     process.env.TS_CLIENT_MODE = 'tenant';
     process.env.TS_TENANT_GATEWAY_URL = `http://127.0.0.1:${ server.address().port }`;
     process.env.TS_CLIENT_API_KEY = 'test-key-not-a-secret';
-    // v13.41.0: Gateway 2.277.0 refuses a tenant memory call that names no account.
-    process.env.TS_CLIENT_USER_ID = '7';
   } );
   after( async () => {
     await new Promise( ( r ) => server.close( r ) );
     delete process.env.TS_CLIENT_MODE;
     delete process.env.TS_TENANT_GATEWAY_URL;
     delete process.env.TS_CLIENT_API_KEY;
-    delete process.env.TS_CLIENT_USER_ID;
   } );
 
   test( 'a scope at CAP refuses a new key with the variable named, and nothing is sent to the gateway\'s upsert', async () => {

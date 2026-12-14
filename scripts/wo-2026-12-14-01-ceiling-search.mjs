@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 /**
- * scripts/wo-2026-12-14-01-ceiling-search.mjs   (claude-connector v13.60.0, WORK-ORDER-2026-12-14-01 Part L)
+ * scripts/wo-2026-12-14-01-ceiling-search.mjs   (claude-connector v13.60.0, WORK-ORDER-2026-12-14-01 Part L;
+ *                                               CHANGED 13.62.0, WORK-ORDER-2026-12-14-02 Part B.1)
  *
  * Brian, 2026-12-14: "REMOVE THE CEILING." The 40,000-token always-load figure
  * was a reporting figure no compile read. 13.60.0 removes it from the
@@ -38,7 +39,26 @@
  * a temporary copy.
  *
  *   node scripts/wo-2026-12-14-01-ceiling-search.mjs [--volume /data/skill/ava]
- *     [--query "..."]... [--json out.json] [--skip-compile] [--apply-r12]
+ *     [--query "..."]... [--json out.json] [--skip-compile]
+ *     [--apply-r12 --ruling "<Brian's ruling naming meta-dispatch-immutability>"]
+ *
+ * v13.62.0 (WORK-ORDER-2026-12-14-02 B-R1 to B-R4, P3, P8):
+ *   - The replacement is the corrected sentence (B-R2), which repeats none of
+ *     the paragraph's own sentences. The 13.60.0 replacement opened with the
+ *     paragraph's first sentence and closed with its last.
+ *   - The substitution is in place: the quoted sentence is cut and the
+ *     replacement put where it stood (B-R1; it was in place in 13.60.0 too,
+ *     and a test pins it).
+ *   - --apply-r12 is refused unless every check passes before anything is
+ *     written (B-R4, P8): duplicates_after_replacement is empty, and the
+ *     original paragraph's first and last sentences each occur exactly once
+ *     in the result (B-R3). Exit 8 names which failed.
+ *   - --apply-r12 also needs --ruling with Brian's ruling, which must name
+ *     meta-dispatch-immutability (P3, B-R7); exit 7 without it. The ruling is
+ *     quoted in the report and the ledger line.
+ *   - After writing, the paragraph is read back from the file, quoted in the
+ *     report (read_back_paragraph) and the B-R3 check is repeated on it; a
+ *     failure restores the backup (exit 6).
  *
  * --volume defaults to the connector's own ava directory (getModularPaths(),
  * from SKILL_FILE_PATH).
@@ -47,7 +67,9 @@
  * 2 bad input; 3 meta-dispatch-immutability is not registered or its file
  * cannot be read (only with --apply-r12); 4 the R12 sentence is not in the
  * module exactly once (only with --apply-r12); 5 C13's diff is not empty;
- * 6 the R12 write did not verify and the original was restored.
+ * 6 the R12 write did not verify and the original was restored; 7 --apply-r12
+ * without a --ruling naming meta-dispatch-immutability; 8 --apply-r12 refused
+ * because a pre-write check failed (duplicates, or B-R3).
  */
 
 import { readFileSync, readdirSync, statSync, existsSync, writeFileSync, copyFileSync, cpSync, mkdtempSync, rmSync } from 'node:fs';
@@ -64,11 +86,18 @@ export const R12_MODULE_ID = 'meta-dispatch-immutability';
 /** R12: the sentence as quoted in the order, from Ava's read of the module. */
 export const R12_SENTENCE = 'We are at 61 modules against a 40,000-token budget with no published headroom figure, and that number should exist.';
 
-/** R12: the replacement, verbatim from the order. */
-export const R12_REPLACEMENT = 'Measurement is wanted: selection counts, last-selected dates, always_load status, tokens per module, and the aggregate the loaded set costs. '
-  + 'The measurement is reported; it is not scored against a ceiling. The 40,000-token always-load figure was a policy number that no code read, '
-  + 'and it was removed on 2026-12-14 because a threshold nothing enforces produces a verdict that is always a failure and never a decision. '
-  + 'The report is read-only.';
+/**
+ * R12: the replacement (WORK-ORDER-2026-12-14-02 B-R2), verbatim from the order.
+ * CHANGED 13.62.0: the 13.60.0 replacement began "Measurement is wanted" and
+ * ended "The report is read-only.", the paragraph's own first and last
+ * sentences, so even an in-place substitution duplicated both.
+ */
+export const R12_REPLACEMENT = 'The aggregate the loaded set costs is now reported beside those: it is a measurement, not a score against a ceiling. '
+  + 'The 40,000-token always-load figure was a policy number that no code read, and it was removed on 2026-12-14 because a threshold '
+  + 'nothing enforces produces a verdict that is always a failure and never a decision.';
+
+/** P3, B-R7: the module a --ruling must name before --apply-r12 touches it. */
+export const R12_RULING_MUST_NAME = 'meta-dispatch-immutability';
 
 /**
  * The patterns the search derives its hits from. Each is a spelling of the
@@ -84,8 +113,8 @@ export const CEILING_PATTERNS = Object.freeze( [
   Object.freeze( { name: 'always_load_limit', re: /always[- _]?load[^\n]{0,80}?\b(ceiling|budget|cap|limit)\b|\b(ceiling|budget|cap|limit)\b[^\n]{0,80}?always[- _]?load/i } ),
 ] );
 
-const TEXT_EXT = new Set( [ '.md', '.json', '.txt', '.yaml', '.yml', '.jsonl', '.csv', '' ] );
-const CODE_EXT = new Set( [ '.js', '.mjs', '.cjs' ] );
+export const TEXT_EXT = new Set( [ '.md', '.json', '.txt', '.yaml', '.yml', '.jsonl', '.csv', '' ] );
+export const CODE_EXT = new Set( [ '.js', '.mjs', '.cjs' ] );
 const MAX_BYTES = 5 * 1024 * 1024;
 
 function readJson( p, fallback ) { try { return JSON.parse( readFileSync( p, 'utf8' ) ); } catch { return fallback; } }
@@ -95,13 +124,15 @@ const sha256 = ( buf ) => createHash( 'sha256' ).update( buf ).digest( 'hex' );
  * Every pattern hit in one text, by line. Pure.
  *
  * @param {string} text
+ * @param {Array<{ name: string, re: RegExp }>} [patterns]  CEILING_PATTERNS by default
+ *        (v13.62.0: a parameter, so WORK-ORDER-2026-12-14-02's searches reuse it).
  * @returns {Array<{ line: number, pattern: string, match: string, text: string }>}
  */
-export function hitsIn( text ) {
+export function hitsIn( text, patterns = CEILING_PATTERNS ) {
   const out = [];
   const lines = String( text ).split( /\r?\n/ );
   for ( let i = 0; i < lines.length; i++ ) {
-    for ( const { name, re } of CEILING_PATTERNS ) {
+    for ( const { name, re } of patterns ) {
       const m = re.exec( lines[ i ] );
       if ( m ) out.push( { line: i + 1, pattern: name, match: m[ 0 ], text: lines[ i ].trim().slice( 0, 400 ) } );
     }
@@ -109,8 +140,8 @@ export function hitsIn( text ) {
   return out;
 }
 
-/** Walk a tree, skipping node_modules, .git and the module ledger. */
-function walk( dir, acc, { exts } ) {
+/** Walk a tree, skipping node_modules, .git and the module ledger. Exported from v13.62.0. */
+export function walk( dir, acc, { exts } ) {
   let names;
   try { names = readdirSync( dir ); } catch { return acc; }
   for ( const name of names ) {
@@ -169,16 +200,45 @@ export function sentencePattern( sentence ) {
   return new RegExp( parts.join( '\\s+' ), 'g' );
 }
 
+/** The sentences of a paragraph, split after . ! or ? followed by whitespace. Pure. */
+export function sentencesOf( paragraph ) {
+  return String( paragraph || '' ).trim().split( /(?<=[.!?])\s+/ ).map( ( s ) => s.trim() ).filter( Boolean );
+}
+
+/** How many times `sentence` occurs in `text`, whitespace-normalised. Pure. */
+export function occurrences( text, sentence ) {
+  return [ ...String( text ).matchAll( sentencePattern( sentence ) ) ].length;
+}
+
 /**
- * R12: the planned replacement in one module body. Pure.
+ * B-R3: the original paragraph's first and last sentences each occur exactly
+ * once in `afterParagraph`. An end that IS the replaced sentence is not
+ * expected to survive and is reported as not applicable. Pure.
+ *
+ * @returns {{ pass: boolean, first: object, last: object }}
+ */
+export function endsOnce( beforeParagraph, afterParagraph ) {
+  const s = sentencesOf( beforeParagraph );
+  const replaced = ( x ) => occurrences( x, R12_SENTENCE ) > 0;
+  const check = ( text ) => ( text === undefined ? { text: null, applies: false, count: null, ok: true }
+    : replaced( text ) ? { text, applies: false, count: null, ok: true, why: 'this end is the replaced sentence' }
+      : ( () => { const count = occurrences( afterParagraph, text ); return { text, applies: true, count, ok: count === 1 }; } )() );
+  const first = check( s[ 0 ] );
+  const last = s.length > 1 ? check( s[ s.length - 1 ] ) : { text: null, applies: false, count: null, ok: true, why: 'the paragraph has one sentence' };
+  return { pass: first.ok && last.ok, first, last };
+}
+
+/**
+ * R12: the planned replacement in one module body, substituted in place, with
+ * every pre-write check (B-R1, B-R3, B-R4). Pure.
  *
  * @param {string} text  The module file as read.
- * @returns {{ found: number, next: string|null, before_paragraph: string|null, after_paragraph: string|null, duplicates: string[] }}
+ * @returns {{ found: number, next: string|null, before_paragraph: string|null, after_paragraph: string|null, duplicates: string[], ends: object|null, safe: boolean, refusals: string[] }}
  */
 export function planR12( text ) {
   const re = sentencePattern( R12_SENTENCE );
   const matches = [ ...text.matchAll( re ) ];
-  if ( matches.length !== 1 ) return { found: matches.length, next: null, before_paragraph: null, after_paragraph: null, duplicates: [] };
+  if ( matches.length !== 1 ) return { found: matches.length, next: null, before_paragraph: null, after_paragraph: null, duplicates: [], ends: null, safe: false, refusals: [ `the sentence occurs ${ matches.length } time(s); exactly 1 is required` ] };
   const m = matches[ 0 ];
   const eol = text.includes( '\r\n' ) ? '\r\n' : '\n';
   const next = text.slice( 0, m.index ) + R12_REPLACEMENT + text.slice( m.index + m[ 0 ].length );
@@ -194,7 +254,18 @@ export function planR12( text ) {
   const norm = ( s ) => s.replace( /\s+/g, ' ' ).trim().toLowerCase();
   const already = norm( beforeParagraph.replace( m[ 0 ], '' ) );
   const duplicates = R12_REPLACEMENT.split( /(?<=[.;:])\s+/ ).map( ( s ) => s.trim() ).filter( ( s ) => s.length > 12 && already.includes( norm( s ) ) );
-  return { found: 1, next, before_paragraph: beforeParagraph, after_paragraph: afterParagraph, duplicates };
+  // B-R1: in place. The quoted sentence is gone from the result, the
+  // replacement occurs once, and nothing else changed.
+  const inPlace = occurrences( next, R12_SENTENCE ) === 0 && occurrences( next, R12_REPLACEMENT ) === 1
+    && next.slice( 0, m.index ) === text.slice( 0, m.index ) && next.slice( m.index + R12_REPLACEMENT.length ) === text.slice( m.index + m[ 0 ].length );
+  const ends = endsOnce( beforeParagraph, afterParagraph );
+  const refusals = [
+    ...( duplicates.length ? [ `duplicates_after_replacement is not empty: ${ duplicates.join( ' | ' ) }` ] : [] ),
+    ...( inPlace ? [] : [ 'the substitution is not in place' ] ),
+    ...( ends.first.ok ? [] : [ `the original first sentence would occur ${ ends.first.count } time(s), not once` ] ),
+    ...( ends.last.ok ? [] : [ `the original last sentence would occur ${ ends.last.count } time(s), not once` ] ),
+  ];
+  return { found: 1, next, before_paragraph: beforeParagraph, after_paragraph: afterParagraph, duplicates, ends, safe: refusals.length === 0, refusals };
 }
 
 /** Compile each query on a temporary copy of the volume; returns loaded ids and the full output text. */
@@ -248,7 +319,7 @@ export const DEFAULT_QUERIES = Object.freeze( [
  *
  * @returns {Promise<{ code: number, report: object }>}
  */
-export async function runCeilingSearch( { avaDir, queries = DEFAULT_QUERIES, skipCompile = false, applyR12 = false, now = new Date() } ) {
+export async function runCeilingSearch( { avaDir, queries = DEFAULT_QUERIES, skipCompile = false, applyR12 = false, ruling = null, now = new Date() } ) {
   process.env.SELF_MODEL_ENABLED = process.env.SELF_MODEL_ENABLED || 'false';
   const SM = await import( pathToFileURL( join( ROOT, 'src', 'tools', 'skill-modular.js' ) ).href );
   const MF = await import( pathToFileURL( join( ROOT, 'src', 'tools', 'manifest-fragments.js' ) ).href );
@@ -363,6 +434,7 @@ export async function runCeilingSearch( { avaDir, queries = DEFAULT_QUERIES, ski
     module: R12_MODULE_ID, file: relative( avaDir, file ), sha256_before: sha256( raw ), found: plan.found,
     sentence: R12_SENTENCE, replacement: R12_REPLACEMENT,
     before_paragraph: plan.before_paragraph, after_paragraph: plan.after_paragraph, duplicates_after_replacement: plan.duplicates,
+    ends_once: plan.ends, safe_to_apply: plan.safe, refusals: plan.refusals,
     applied: false,
   };
   if ( plan.found !== 1 ) {
@@ -370,9 +442,23 @@ export async function runCeilingSearch( { avaDir, queries = DEFAULT_QUERIES, ski
     return { code: applyR12 ? 4 : code, report };
   }
   if ( ! applyR12 ) {
-    report.r12.why = 'dry run: pass --apply-r12 to write. The order requires Brian to see the replacement before it lands.';
+    report.r12.why = plan.safe
+      ? 'dry run: every pre-write check passes. --apply-r12 also needs --ruling with Brian\'s ruling naming meta-dispatch-immutability (P3).'
+      : `dry run: --apply-r12 would be refused: ${ plan.refusals.join( '; ' ) }.`;
     return { code, report };
   }
+  // B-R4, P8: nothing is written unless every pre-write check passed.
+  if ( ! plan.safe ) {
+    report.r12.why = `--apply-r12 refused, nothing written: ${ plan.refusals.join( '; ' ) }.`;
+    return { code: 8, report };
+  }
+  // P3, B-R7: only under Brian's separate ruling naming the module.
+  const rulingText = typeof ruling === 'string' ? ruling.trim() : '';
+  if ( ! rulingText || ! rulingText.includes( R12_RULING_MUST_NAME ) ) {
+    report.r12.why = `--apply-r12 refused, nothing written: it needs --ruling with Brian's ruling, and the ruling must name ${ R12_RULING_MUST_NAME } (P3).`;
+    return { code: 7, report };
+  }
+  report.r12.ruling = rulingText;
 
   // --apply-r12
   const { writeAtomic } = await import( pathToFileURL( join( ROOT, 'scripts', 'wo-2026-12-13-01-remove-module.mjs' ) ).href );
@@ -384,7 +470,16 @@ export async function runCeilingSearch( { avaDir, queries = DEFAULT_QUERIES, ski
   }
   writeAtomic( file, plan.next );
   const written = readFileSync( file, 'utf8' );
-  const ok = written === plan.next && planR12( written ).found === 0 && written.includes( R12_REPLACEMENT );
+  // B-R3: the paragraph read back from the file, and the ends checked on it.
+  const at = written.indexOf( R12_REPLACEMENT );
+  const eol = written.includes( '\r\n' ) ? '\r\n' : '\n';
+  const startBreak = at === -1 ? -1 : written.lastIndexOf( `${ eol }${ eol }`, at );
+  const endBreak = at === -1 ? -1 : written.indexOf( `${ eol }${ eol }`, at );
+  const readBack = at === -1 ? null : written.slice( startBreak === -1 ? 0 : startBreak + eol.length * 2, endBreak === -1 ? written.length : endBreak );
+  const endsAfter = readBack === null ? { pass: false } : endsOnce( plan.before_paragraph, readBack );
+  report.r12.read_back_paragraph = readBack;
+  report.r12.ends_once_read_back = endsAfter;
+  const ok = written === plan.next && planR12( written ).found === 0 && occurrences( written, R12_REPLACEMENT ) === 1 && endsAfter.pass;
   if ( ! ok ) {
     copyFileSync( backup, file );
     report.r12.why = 'the written file did not verify; the original was put back from the backup.';
@@ -398,7 +493,7 @@ export async function runCeilingSearch( { avaDir, queries = DEFAULT_QUERIES, ski
     try {
       const L = await import( pathToFileURL( join( ROOT, 'src', 'utils', 'moduleLedger.js' ) ).href );
       ledger = L.appendLedgerEntry( { file, kind: 'module', action: 'overwrite', actor: 'script:wo-2026-12-14-01-ceiling-search',
-        reason: `${ ORDER } R12: telemetry sentence corrected (the 40,000-token always-load figure removed, Brian 2026-12-14)`, tool: 'script',
+        reason: `${ ORDER } R12 (WORK-ORDER-2026-12-14-02 B-R2): telemetry sentence corrected under Brian's ruling: ${ rulingText }`.slice( 0, 1000 ), tool: 'script',
         before: { sha256: report.r12.sha256_before, bytes: raw.length }, after: L.contentDigest( written ) } );
     } finally {
       if ( prev === undefined ) delete process.env.SKILL_FILE_PATH; else process.env.SKILL_FILE_PATH = prev;
@@ -415,11 +510,11 @@ async function main( argv ) {
   const SM = await import( pathToFileURL( join( ROOT, 'src', 'tools', 'skill-modular.js' ) ).href );
   const avaDir = resolve( arg( '--volume' ) || SM.getModularPaths().avaDir );
   if ( ! existsSync( join( avaDir, 'MANIFEST.json' ) ) ) {
-    console.error( `${ avaDir } has no MANIFEST.json\nusage: node scripts/wo-2026-12-14-01-ceiling-search.mjs [--volume AVA_DIR] [--query "..."]... [--json out.json] [--skip-compile] [--apply-r12]` );
+    console.error( `${ avaDir } has no MANIFEST.json\nusage: node scripts/wo-2026-12-14-01-ceiling-search.mjs [--volume AVA_DIR] [--query "..."]... [--json out.json] [--skip-compile] [--apply-r12 --ruling "..."]` );
     return 2;
   }
   const queries = all( '--query' );
-  const { code, report } = await runCeilingSearch( { avaDir, queries: queries.length ? queries : DEFAULT_QUERIES, skipCompile: flag( '--skip-compile' ), applyR12: flag( '--apply-r12' ) } );
+  const { code, report } = await runCeilingSearch( { avaDir, queries: queries.length ? queries : DEFAULT_QUERIES, skipCompile: flag( '--skip-compile' ), applyR12: flag( '--apply-r12' ), ruling: arg( '--ruling' ) } );
   const text = JSON.stringify( report, null, 1 );
   if ( arg( '--json' ) ) writeFileSync( resolve( arg( '--json' ) ), `${ text }\n` );
   console.log( text );
@@ -429,6 +524,7 @@ async function main( argv ) {
   if ( report.c13 && report.c13.empty !== undefined ) console.log( `C13: ${ report.c13.empty ? 'the loaded set is identical with and without the figure' : `NOT EMPTY: ${ JSON.stringify( report.c13.diffs ) }` }.` );
   console.log( `R12: ${ report.r12.applied ? `applied to ${ report.r12.file }, backup ${ report.r12.backup }, ledger ${ report.r12.ledger }` : report.r12.why }` );
   if ( report.r12.duplicates_after_replacement && report.r12.duplicates_after_replacement.length ) console.log( `R12 note: the paragraph already holds ${ report.r12.duplicates_after_replacement.length } sentence(s) of the replacement: ${ report.r12.duplicates_after_replacement.join( ' | ' ) }` );
+  if ( report.r12.read_back_paragraph ) console.log( `R12 read back from the file:\n${ report.r12.read_back_paragraph }` );
   return code;
 }
 

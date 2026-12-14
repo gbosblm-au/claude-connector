@@ -1,4 +1,4 @@
-// src/tests/wo-2026-12-14-01-pass2.test.js  (claude-connector v13.61.0)
+// src/tests/wo-2026-12-14-01-pass2.test.js  (claude-connector v13.61.0; CHANGED 13.63.0)
 // ---------------------------------------------------------------------------
 // WORK-ORDER-2026-12-14-01, revision 2, second pass (R9): R3 (keywords match
 // at token boundaries, C5) and R5 (book_reading needs a reading object and a
@@ -93,10 +93,16 @@ describe( 'R3, C5: a keyword matches a whole token, never a substring of a longe
     assert.equal( body( r ).selection_record.admitted.find( ( a ) => a.module_id === 'odd' ).score_earned, 4, 'the two string keywords only' );
   } );
 
-  test( 'R3: phrases keep substring matching (they are multi-word by definition)', async () => {
+  // CHANGED 13.63.0 (WORK-ORDER-2026-12-14-02 C-R4): on 13.61.0 and 13.62.0 a
+  // phrase was a substring, so "quarterly report" scored 3 on "quarterly
+  // reports". Phrases now match at token boundaries too
+  // (wo-2026-12-14-02-pass2.test.js); a whole phrase still scores 3.
+  test( 'R3 (CHANGED 13.63.0): a phrase scores where it stands whole, and not inside a longer word', async () => {
     volume( { modules: [ { id: 'phr', triggers: { phrases: [ 'quarterly report' ] } } ] } );
-    const r = body( await SM.handleSkillCompile( { query: 'the quarterly reports are late' } ) );
+    const r = body( await SM.handleSkillCompile( { query: 'the quarterly report is late' } ) );
     assert.equal( r.selection_record.admitted.find( ( a ) => a.module_id === 'phr' ).score_earned, 3 );
+    const r2 = body( await SM.handleSkillCompile( { query: 'the quarterly reports are late' } ) );
+    assert.equal( r2.selection_record.admitted.find( ( a ) => a.module_id === 'phr' ), undefined );
   } );
 } );
 

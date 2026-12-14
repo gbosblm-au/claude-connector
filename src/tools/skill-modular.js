@@ -563,7 +563,8 @@ const KEYWORD_PATTERNS = new Map();
 
 /**
  * Whether a keyword occurs in the scored text as a whole token or run of
- * tokens (v13.61.0, WORK-ORDER-2026-12-14-01 R3, D1, C5): the keyword, matched
+ * tokens (v13.61.0, WORK-ORDER-2026-12-14-01 R3, D1, C5; from v13.63.0 also
+ * phrases and subjects, WORK-ORDER-2026-12-14-02 C-R4): the keyword, matched
  * literally, with no letter, digit or underscore on either side. Until
  * v13.61.0 the test was queryLower.includes(kw), a bare substring, so a keyword
  * "art" scored 2 on "start" and "read" scored 2 on "already" and "thread", and
@@ -609,9 +610,16 @@ function layer1Score(manifest, query, contextHint) {
       }
     }
 
-    // Phrase matching (3 points each)
+    // Phrase matching (3 points each). v13.63.0 (WORK-ORDER-2026-12-14-02
+    // C-R4): at token boundaries, with the keywords' non-string guard. Until
+    // v13.63.0 a phrase was a bare substring, so a one-word phrase "art"
+    // scored 3 on "start", over the admission threshold on its own, where the
+    // keyword "art" scored 0. A phrase still matches across punctuation it
+    // contains; it no longer matches inside a longer word, so "quarterly
+    // report" does not score on "quarterly reports".
     for (const phrase of (triggers.phrases || [])) {
-      if (queryLower.includes(phrase.toLowerCase())) {
+      if (typeof phrase !== 'string') continue;
+      if (keywordAtTokenBoundary(queryLower, phrase.toLowerCase())) {
         score += 3;
       }
     }
@@ -623,9 +631,11 @@ function layer1Score(manifest, query, contextHint) {
       } catch { /* invalid regex, skip */ }
     }
 
-    // Subject domain matching (1 point each)
+    // Subject domain matching (1 point each). v13.63.0 (C-R4): at token
+    // boundaries, with the same non-string guard (it threw before).
     for (const subject of (triggers.subjects || [])) {
-      if (queryLower.includes(subject.toLowerCase())) score += 1;
+      if (typeof subject !== 'string') continue;
+      if (keywordAtTokenBoundary(queryLower, subject.toLowerCase())) score += 1;
     }
 
     if (score >= DISPATCH_CONSTANTS.lexical_admit) {
@@ -1100,6 +1110,9 @@ export function applyAdmissionGate(candidates, tagWeb) {
 }
 
 function compileSkill(query, contextHint, paths, personPrior = null, moduleAccessLevel = 'full') {
+  // v13.62.0 (WORK-ORDER-2026-12-14-02 D-R3): wall time, measured, not optimised.
+  const compileStartedAt = process.hrtime.bigint();
+  let notReachedMeasureMs = 0;
   // v12.21.0: MANIFEST.json + MANIFEST_APPEND.json + references/manifest/*.json
   // fragments merged through the shared loader. APPEND semantics are
   // byte-for-byte the previous inline block; the fragment layer is the
@@ -1234,6 +1247,7 @@ function compileSkill(query, contextHint, paths, personPrior = null, moduleAcces
   // what this compile did not reach. Nothing here feeds back into selection.
   const notReachedViaDropped = [];
   if (gate.dropped.length) {
+    const measureStartedAt = process.hrtime.bigint();
     const legacy = { ...preAssociation };
     for (const [id, score] of Object.entries(layer2)) legacy[id] = Math.max(legacy[id] || 0, score);
     const legacySources = {};
@@ -1244,6 +1258,7 @@ function compileSkill(query, contextHint, paths, personPrior = null, moduleAcces
       if (Object.prototype.hasOwnProperty.call(candidateMap, id) || droppedSet.has(id)) continue;
       notReachedViaDropped.push({ id, via: [...new Set((legacySources[id] || []).map((e) => e.from))] });
     }
+    notReachedMeasureMs = Number(process.hrtime.bigint() - measureStartedAt) / 1e6;
     log('info', `skill-modular: admission gate: ${gate.dropped.length} tag web arrival(s) dropped as ${ADMISSION_RULES.dropped_as} (no admitting route): ${gate.dropped.join(', ')}`
       + `${notReachedViaDropped.length ? `; ${notReachedViaDropped.length} module(s) they would have pulled in are not reached: ${notReachedViaDropped.map((n) => `${n.id} via ${n.via.join('+')}`).join(', ')}` : ''}`);
   }
@@ -1540,6 +1555,13 @@ function compileSkill(query, contextHint, paths, personPrior = null, moduleAcces
       },
     },
     linkages_fired:          linkagesFired,
+    // v13.62.0 (WORK-ORDER-2026-12-14-02 D-R3): the compile's wall time, and
+    // the part of it the not-reached measurement took (0 when nothing was
+    // dropped). Measurement only.
+    timing: {
+      compile_ms: Math.round(Number(process.hrtime.bigint() - compileStartedAt) / 1e3) / 1e3,
+      not_reached_measure_ms: Math.round(notReachedMeasureMs * 1e3) / 1e3,
+    },
   };
 }
 
@@ -1698,6 +1720,8 @@ export function compileReportLines(result, occupancy, prior, path = 'compile') {
     protected_by_rule: protectedByRule,
     // v13.60.0 (R4): the conditions that fired, each with its span.
     conditions: rec.condition_evidence,
+    // v13.62.0 (WORK-ORDER-2026-12-14-02 D-R3).
+    timing: result.timing || null,
   };
   return {
     admitted: `[compile] admitted ${JSON.stringify({ path, scored_text: rec.scored_text, seed_as_read: rec.constants_as_read.guaranteed_seed, modules: rec.admitted })}`,

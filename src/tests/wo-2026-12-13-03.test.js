@@ -230,7 +230,9 @@ describe( 'Part G and Amendment 2 F4: what the compile says about itself', () =>
     // conditions); admitted_pool is the pool past the gate, 3 (it was 4 on
     // 13.59.0, with the tag-web neighbour in it), and the dropped id is named.
     assert.deepEqual( Object.keys( s ), [ 'path', 'ceiling_bound', 'tokens', 'lines', 'admitted_pool', 'loaded', 'demoted', 'protected', 'guaranteed', 'high_confidence',
-      'scored_text', 'seed_as_read', 'f4_query', 'person_prior', 'dispatch_rules_unread', 'arrived', 'dropped_association_only', 'protected_by_rule', 'conditions' ] );
+      'scored_text', 'seed_as_read', 'f4_query', 'person_prior', 'dispatch_rules_unread', 'arrived', 'dropped_association_only', 'protected_by_rule', 'conditions',
+      // CHANGED 13.62.0 (WORK-ORDER-2026-12-14-02 D-R3): the compile's timing, appended.
+      'timing' ] );
     assert.deepEqual( [ s.admitted_pool, s.arrived, s.protected, s.guaranteed, s.high_confidence, s.lines.enforced, s.tokens.cap ], [ 3, 4, 2, 1, 1, false, 700000 ] );
     assert.deepEqual( [ s.dropped_association_only.count, s.dropped_association_only.ids ], [ 1, [ 'neighbour' ] ] );
   } );

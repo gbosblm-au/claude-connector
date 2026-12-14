@@ -1,0 +1,124 @@
+{
+ "version": "13.62.0",
+ "previous": "13.61.0",
+ "work_orders": [
+  "WORK-ORDER-2026-12-14-02 Parts A and B, the Part C census (C-R6, C-R8) and D-R3; Part C's C-R4 ships in 13.63.0"
+ ],
+ "instruction_quoted": "Can you make the attached changes. Produce archives with changed files and full archives wherever changes have been applied.",
+ "rulings": {
+  "identity": "Brian, 2026-12-14: \"CLIENT USER ID should be provided by the gateway not set as a variable. A single tenant may have multiple users so hardcoding a variable will break the functionality. We need to fix the logic so the Tenant-user combination that is pushed from the Gateway is used in this reference.\""
+ },
+ "open_decisions_not_taken": [
+  "O1 edits to the four always-load modules and MANIFEST_APPEND.json",
+  "O2 co_load",
+  "O3 the 30-module audit",
+  "O4 task_class"
+ ],
+ "companion_release": "Gateway 2.433.0 (provisioning output, runbook and comments only; deploy in either order).",
+ "changes_nothing_that_loads": true,
+ "changed_files": {
+  "src/utils/callContext.js": "A-R1, A-R2, A-R4: identity from the gateway context only (tenant and user); named refusal codes; no environment read",
+  "src/tools-memory/wp-memory.js": "A-R2, A-R4: identity resolved first, caller named at nine call sites; A-R5: probeGatewayReachability replaces the account-less stats snapshot; memory_write reports identity refusals as themselves",
+  "src/tools-memory/index.js": "A-R5: boot lines name no account and report the reachability probe; synchronous /health snapshot",
+  "src/server-http.js": "A-R5: synchronous snapshot (Promise fixed); gateway check named memory_gateway_reachability",
+  "src/config.js": "A-R1: comment",
+  ".env.example": "A-R1: the account block says nothing is set",
+  "src/tools/skill-modular.js": "D-R3: timing on the compile result and summary line",
+  "scripts/wo-2026-12-14-01-ceiling-search.mjs": "B-R1 to B-R4, P3: corrected sentence, pre-write checks, ruling gate, read-back; hitsIn takes patterns, walk exported",
+  "scripts/wo-2026-12-14-02-residue-search.mjs": "NEW: B-R5, B-R6, B-R8 and A-R1 derived searches (read-only)",
+  "scripts/wo-2026-12-14-02-selection-census.mjs": "NEW: C-R6, C-R8, D-R3 census (read-only)",
+  "scripts/wordpress-memory-census.mjs": "A-R1: --user N only",
+  "scripts/verify-wo-2026-12-14-02-mutations.mjs": "NEW: 26 mutations",
+  "scripts/verify-wo-iso-276-001-mutations.mjs": "CHANGED: re-targeted at the removed variable and the new resolver (12 mutations)",
+  "scripts/verify-wo-2026-12-13-03-mutations.mjs": "CHANGED: C-M3 fold-version mutation replaced (A-R5)",
+  "src/tests/wo-2026-12-14-02.test.js": "NEW: 22 tests",
+  "package.json": "13.62.0; three npm scripts",
+  "CHANGELOG-v13.62.0.md": "NEW",
+  "DELIVERY-v13.62.0.json": "NEW"
+ },
+ "existing_tests_modified": [
+  {
+   "file": "src/tests/memory-user-forwarding.test.js",
+   "change": "7 tests renamed or replaced, reconciled by name in the changelog",
+   "why": "A-R1, A-R2, A-R4"
+  },
+  {
+   "file": "src/tests/wo-2026-12-13-03-memory.test.js",
+   "change": "boot lines and boot init for the reachability probe; calls run in a gateway context",
+   "why": "A-R1, A-R5"
+  },
+  {
+   "file": "src/tests/memory-tiered-passthrough.test.js",
+   "change": "calls run in a gateway context",
+   "why": "A-R1"
+  },
+  {
+   "file": "src/tests/memory-capacity.test.js",
+   "change": "calls run in a gateway context",
+   "why": "A-R1"
+  },
+  {
+   "file": "src/tests/memory-write-guard.test.js",
+   "change": "calls run in a gateway context",
+   "why": "A-R1"
+  },
+  {
+   "file": "src/tests/wo-2026-12-14-01.test.js",
+   "change": "corrected R12 sentence; apply under a ruling",
+   "why": "B-R2, P3"
+  },
+  {
+   "file": "src/tests/wo-2026-12-13-03.test.js",
+   "change": "summary keys gain timing",
+   "why": "D-R3"
+  },
+  {
+   "file": "src/tests/always-load-census.test.js",
+   "change": "hash pin names 13.62.0",
+   "why": "skill-modular.js changes"
+  }
+ ],
+ "full_suite": {
+  "runner": "node cc_suite.mjs <tree> <out.json> 2 (node --experimental-test-module-mocks --test --test-reporter=tap, one process per test file), node v22.23.5",
+  "before": {
+   "artifact": "13.61.0 (this session's delivery)",
+   "files": 100,
+   "tests": 1698,
+   "pass": 1640,
+   "fail": 41,
+   "skipped": 17
+  },
+  "after": {
+   "artifact": "13.62.0",
+   "files": 101,
+   "tests": 1720,
+   "pass": 1662,
+   "fail": 41,
+   "skipped": 17
+  },
+  "net_new_failures": 0,
+  "executed_delta": "+22, all in src/tests/wo-2026-12-14-02.test.js; every other file identical in counts and failure names; renamed tests reconciled by name",
+  "sqlite_supplement": "memory-capacity (5), memory-write-guard (19) and tools-memory/memory.test.js (19) run with better-sqlite3 in scratch copies only: all pass on 13.61.0 and 13.62.0 with identical names",
+  "baseline_red_carried": 41
+ },
+ "mutation_runner": {
+  "this_order": "scripts/verify-wo-2026-12-14-02-mutations.mjs: 26/26 red, controls green",
+  "earlier_verifiers": "wo-iso-276-001 10/10 to 12/12 (re-targeted); wo-2026-12-13-03 32/32 (C-M3 re-targeted); every other output identical to 13.61.0"
+ },
+ "a_r1_search": "residue-search --also Gateway 2.433.0 --also ts-client-gateway 5.304.0: 0 live hits; 19 in versioned history (connector 13.41.0 changelog and delivery; gateway 2.277.0, 2.277.2 records and docs/DEPLOYMENT-2.432.0.md)",
+ "d_r3_local": "synthetic 287-module volume, 10 compiles: median compile_ms 14.2, median not_reached_measure_ms 0.46 (3.8%); the live figure is on every summary line",
+ "line_endings": "Every changed file keeps its 13.61.0 line endings (skill-modular.js, server-http.js, wp-memory.js, index.js, config.js, .env.example and memory-write-guard/tiered tests are CRLF).",
+ "deploy_then": [
+  "npm run wo-2026-12-14-02:residue-search -- --volume /data/skill/ava --also <Gateway-Service> --json residue.json (A-R1 volume, B-R5, B-R8)",
+  "npm run wo-2026-12-14-01:ceiling-search -- --volume /data/skill/ava --skip-compile --json r12.json (the R12 dry run)",
+  "npm run wo-2026-12-14-02:selection-census -- --log <five or more compiles> --volume /data/skill/ava --json census.json (C-R6, C-R8, D-R3)",
+  "Only then 13.63.0 (D-R1)"
+ ],
+ "queued_not_done": [
+  "B-R6 corrections (O1)",
+  "R12 apply (Brian's ruling, P3)",
+  "C-R1 audit (O3)",
+  "D-R4 recorded, unchanged",
+  "D-R5: person prior honest and inert"
+ ]
+}
