@@ -1,0 +1,47 @@
+R11 compile-caller search over 221 source files under <claude-connector>
+{"compile_calls":2,"compile_calls_without_access_level":0,"explicit_loader_callers_without_context":0,"module_readers":21,"module_readers_without_access_rule":18}
+
+compileSkill calls:
+  src/tools/skill-modular.js:2078 in handleSkillCompile: access level moduleAccessLevel
+  src/tools/skill-modular.js:2550 in handleSkillRecompile: access level accessLevel
+
+Entry points:
+  handleSkillCompile
+    scripts/criterion8-check.mjs:82 in main ({ query: q.query, session_id: ' ', module_access_level: ' ' )  [no context]
+    src/server-http.js:1433 in dispatchToolCallCore (args, context)
+    src/server-http.js:4529 in sameFileAuthQuery ({ query, context_hint, person_name, session_id, module_acces)  [no context]
+  handleSkillRecompile
+    src/server-http.js:1435 in dispatchToolCallCore (args, context)
+  handleSkillLoadSpecialist
+    src/server-http.js:1434 in dispatchToolCallCore (args, context)
+
+Access rule calls:
+  src/tools/skill-modular.js:1192 moduleAccessDecision in filterModuleAccess
+  src/tools/skill-modular.js:1446 filterModuleAccess in compileSkill
+  src/tools/skill-modular.js:2165 explicitLoadAccessLevel in handleSkillLoadSpecialist
+  src/tools/skill-modular.js:2186 moduleAccessDecision in handleSkillLoadSpecialist
+  src/tools/skill-modular.js:2200 moduleAccessDecision in handleSkillLoadSpecialist
+  src/tools/skill-modular.js:2531 explicitLoadAccessLevel in handleSkillRecompile
+
+Functions that read a module file:
+  scripts/wo-2026-12-12-06-live-check.mjs:204 measureGuaranteed
+  scripts/wo-2026-12-14-01-ceiling-search.mjs:335 runCeilingSearch
+  scripts/wo-2026-12-14-02-residue-search.mjs:108 runResidueSearch
+  src/tools/always-load-census.js:119 walkAlwaysLoadSurfaces
+  src/tools/always-load-census.js:202 measureAlwaysLoadFloor
+  src/tools/always-load-census.js:260 runAlwaysLoadCheck
+  src/tools/module-files.js:381 lastEntryFor
+  src/tools/module-files.js:390 resolveModulePath
+  src/tools/module-files.js:516 resolveAllModules
+  src/tools/module-files.js:630 moduleWriteGuard
+  src/tools/module-files.js:910 compileIntegrity
+  src/tools/module-files.js:1222 planQuarantine
+  src/tools/skill-content.js:1695 collectRequestedModulePaths
+  src/tools/skill-content.js:1811 handleModuleRead
+  src/tools/skill-content.js:1934 handleModuleResolve
+  src/tools/skill-modular.js:969 hydrateLineCounts
+  src/tools/skill-modular.js:1414 compileSkill  (applies the access rule)
+  src/tools/skill-modular.js:2219 handleSkillLoadSpecialist  (applies the access rule)
+  src/tools/skill-modular.js:2639 handleSkillRecompile  (applies the access rule)
+  src/tools/skill-modular.js:2817 computeScopeCheck
+  src/tools/skill.js:1021 groupedModuleAudit

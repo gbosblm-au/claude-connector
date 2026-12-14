@@ -1094,6 +1094,139 @@ export function admittingLayerOf(id, sets) {
  * @param {Object<string, number>} tagWeb      id -> tag web score.
  * @returns {{ scores: Object<string, number>, dropped: string[], raised: string[] }}
  */
+// ---------------------------------------------------------------------------
+// Module access filter  (v13.66.0, WORK-ORDER-2026-12-14-05)
+//
+// The one implementation of the module access rule. compileSkill,
+// skill_recompile (through compileSkill) and skill_load_specialist all call it
+// (R4, P2). Until 13.65.0 the rule lived inline in compileSkill, after the
+// budget, and the two explicit-load tools applied none: a restricted user's
+// model could name any module to skill_load_specialist, and skill_recompile
+// always compiled at full.
+//
+// The category lists are unchanged (P3). What changed:
+//   B1 (R6)  a module whose path cannot be resolved was KEPT at every level;
+//            it is now hidden at standard and restricted. A module the filter
+//            cannot classify is a module it cannot clear.
+//   B2 (R7, Brian's O1 ruling "Keep today's directions, stated")  the
+//            direction for a category on neither list is now a stated value
+//            (UNLISTED_CATEGORY_DEFAULT), not an accident of which list a
+//            category falls outside: visible at standard, hidden at restricted.
+//   An access level other than the three is hidden at everything but the
+//   self-check (until 13.65.0 an unknown level saw every module). The
+//   gateway's schema allows only the three (db.js CHECK), so no user's
+//   compile changes by this.
+// ---------------------------------------------------------------------------
+
+/** The access levels, as the gateway stores them (same enum as skill_compile). */
+export const MODULE_ACCESS_LEVELS = Object.freeze(['full', 'standard', 'restricted']);
+
+/** Categories hidden at standard (unchanged from before 13.66.0). */
+export const STANDARD_BLOCKED_PREFIXES = Object.freeze([
+  'modules/code-integrity/',
+  'modules/code-syntax/',
+  'modules/skill-creator/',
+  'modules/appforge/',
+]);
+
+/** The only categories visible at restricted (unchanged from before 13.66.0). */
+export const RESTRICTED_ALLOWED_PREFIXES = Object.freeze([
+  'modules/philosophy/',
+  'modules/alignment/',
+  'modules/self-governance/',
+  'modules/frontier/',
+  'modules/existential/',
+  'modules/voice/',
+  'modules/writing/',
+  'modules/reading/',
+  'modules/humour/',
+  'modules/meta/',
+  'modules/anti-patterns/',
+  'modules/tutor/',
+  'modules/ifa-arc/',
+]);
+
+/** R7: the stated default for a category on neither list (O1: today's directions). */
+export const UNLISTED_CATEGORY_DEFAULT = Object.freeze({ standard: 'visible', restricted: 'hidden' });
+
+/** R7: the direction in one sentence, carried in the tool descriptions. */
+export const MODULE_ACCESS_DIRECTION =
+  'A module in a category on neither access list is visible at "standard" and hidden at "restricted", '
+  + 'a module whose path cannot be resolved is hidden at both, and "full" sees every module.';
+
+/**
+ * Whether a module is visible at an access level, and why.
+ *
+ * @param {string} id
+ * @param {object|null|undefined} entry  The manifest entry whose file would be loaded.
+ * @param {string} level
+ * @returns {{ visible: boolean, reason: string }}  reason is one of: full, self_check,
+ *   unknown_level, no_path, blocked_prefix, unlisted_default, allowed_prefix.
+ */
+export function moduleAccessDecision(id, entry, level) {
+  if (level === 'full') return { visible: true, reason: 'full' };
+  if (id === SELF_CHECK_ID) return { visible: true, reason: 'self_check' };
+  if (level !== 'standard' && level !== 'restricted') return { visible: false, reason: 'unknown_level' };
+  const path = entry && typeof entry.path === 'string' ? entry.path.trim().toLowerCase() : '';
+  if (!path) return { visible: false, reason: 'no_path' };
+  if (level === 'standard') {
+    if (STANDARD_BLOCKED_PREFIXES.some((prefix) => path.startsWith(prefix))) return { visible: false, reason: 'blocked_prefix' };
+    return { visible: UNLISTED_CATEGORY_DEFAULT.standard === 'visible', reason: 'unlisted_default' };
+  }
+  if (RESTRICTED_ALLOWED_PREFIXES.some((prefix) => path.startsWith(prefix))) return { visible: true, reason: 'allowed_prefix' };
+  return { visible: UNLISTED_CATEGORY_DEFAULT.restricted === 'visible', reason: 'unlisted_default' };
+}
+
+/**
+ * Apply the access rule to a list of module ids, keeping their order.
+ *
+ * @param {string[]} ids
+ * @param {Object<string, object>} moduleMap  id -> manifest entry (the compile's map).
+ * @param {string} level
+ * @returns {{ kept: string[], removed: Array<{ id: string, reason: string }> }}
+ */
+export function filterModuleAccess(ids, moduleMap, level) {
+  const kept = [];
+  const removed = [];
+  for (const id of ids || []) {
+    const decision = moduleAccessDecision(id, moduleMap ? moduleMap[id] : null, level);
+    if (decision.visible) kept.push(id);
+    else removed.push({ id, reason: decision.reason });
+  }
+  return { kept, removed };
+}
+
+/**
+ * The access level an explicit-load tool call runs at (R2, R3, R10, P4).
+ *
+ * A call that came through the gateway's proxy carries `context` (tenant and
+ * user). On that path the level is context.module_access_level, which only
+ * the gateway writes; a level in the tool arguments is the model's and is
+ * ignored, and a proxied call with no level is REFUSED, never defaulted. A
+ * call with no context is a direct MCP call by the connector's owner; there
+ * the argument is read and its absence means "full", as skill_compile's does.
+ *
+ * @param {object} args
+ * @param {object|null} context
+ * @param {string} tool  For the refusal text.
+ * @returns {{ level: string, proxied: boolean } | { refusal: object }}
+ */
+export function explicitLoadAccessLevel(args, context, tool) {
+  const proxied = !!(context && (context.tenant_id || context.user_id));
+  const raw = proxied ? context.module_access_level : (args ? args.module_access_level : undefined);
+  if (proxied && (raw === undefined || raw === null || raw === '')) {
+    log('warn', `${tool}: refused: a proxied call carried no module_access_level (tenant=${context.tenant_id || '?'} user=${context.user_id || '?'})`);
+    return { refusal: { error: `${tool} was called through the gateway without an access level and was refused, not defaulted.`,
+      code: 'MODULE_ACCESS_LEVEL_REQUIRED' } };
+  }
+  const level = raw === undefined || raw === null || raw === '' ? 'full' : String(raw).trim();
+  if (!MODULE_ACCESS_LEVELS.includes(level)) {
+    log('warn', `${tool}: refused: module_access_level "${level}" is not one of ${MODULE_ACCESS_LEVELS.join(', ')}`);
+    return { refusal: { error: `module_access_level must be one of ${MODULE_ACCESS_LEVELS.join(', ')}.`, code: 'MODULE_ACCESS_LEVEL_INVALID' } };
+  }
+  return { level, proxied };
+}
+
 export function applyAdmissionGate(candidates, tagWeb) {
   const scores = { ...candidates };
   const dropped = [];
@@ -1302,56 +1435,20 @@ function compileSkill(query, contextHint, paths, personPrior = null, moduleAcces
   const fallbacks = budgetFallbacks(allCandidates, moduleMap, lineCounts.unmeasuredDetail);
 
   // -----------------------------------------------------------------------
-  // Module Access Level Filter  (injected after budget, before load)
-  // Enforces per-user module permissions set by the Tenax gateway.
+  // Module Access Level Filter  (after the budget, before load)
   //
-  //   full       — no filter, all dispatched modules are available
-  //   standard   — blocks architectural/developer modules (code-integrity,
-  //                code-syntax, skill-creator) while keeping all other
-  //                specialist and mandatory modules
-  //   restricted — only IFA/Ava-intrinsic modules: philosophy, alignment,
-  //                self-governance, frontier, existential, voice, writing,
-  //                reading, humour, meta, anti-patterns, tutor
-  //
-  // The selfCheckId is always exempt from filtering (appended separately).
+  // v13.66.0 (WORK-ORDER-2026-12-14-05): the rule is filterModuleAccess, the
+  // one implementation skill_load_specialist also calls; B1 and B2 are closed
+  // there. It still runs AFTER layer5Budget (Brian's O2 ruling: report both
+  // figures first), so the budget charged modules this filter then removes;
+  // access_filter below and the summary's `access` block report the two.
   // -----------------------------------------------------------------------
+  const accessFilter = filterModuleAccess(survivingIds, moduleMap, moduleAccessLevel);
   if (moduleAccessLevel !== 'full') {
-    const STANDARD_BLOCKED_PREFIXES = [
-      'modules/code-integrity/',
-      'modules/code-syntax/',
-      'modules/skill-creator/',
-      'modules/appforge/',
-    ];
-    const RESTRICTED_ALLOWED_PREFIXES = [
-      'modules/philosophy/',
-      'modules/alignment/',
-      'modules/self-governance/',
-      'modules/frontier/',
-      'modules/existential/',
-      'modules/voice/',
-      'modules/writing/',
-      'modules/reading/',
-      'modules/humour/',
-      'modules/meta/',
-      'modules/anti-patterns/',
-      'modules/tutor/',
-      'modules/ifa-arc/',
-    ];
-    survivingIds = survivingIds.filter(id => {
-      if (id === SELF_CHECK_ID) return true; // never filter self-check
-      const module = moduleMap[id];
-      if (!module || !module.path) return true; // no path info — keep
-      const p = module.path.toLowerCase();
-      if (moduleAccessLevel === 'standard') {
-        return !STANDARD_BLOCKED_PREFIXES.some(prefix => p.startsWith(prefix));
-      }
-      if (moduleAccessLevel === 'restricted') {
-        return RESTRICTED_ALLOWED_PREFIXES.some(prefix => p.startsWith(prefix));
-      }
-      return true;
-    });
+    survivingIds = accessFilter.kept;
     log('info', `skill-modular: module access filter (${moduleAccessLevel}): ${survivingIds.length} modules after filter`);
   }
+  const accessRemovedCharge = accessFilter.removed.reduce((n, r) => n + (r.id === SELF_CHECK_ID ? 0 : moduleTokenCharge(moduleMap[r.id])), 0);
 
 
   // Separate meta-self-check (always last)
@@ -1520,6 +1617,15 @@ function compileSkill(query, contextHint, paths, personPrior = null, moduleAcces
     demoted_by_budget:       allCandidates.filter(id => demotedSet.has(id)),
     demotions:               budget.demoted,
     filtered_by_access:      budgetSurvivors.filter(id => !survivingSet.has(id)),
+    // v13.66.0 (WORK-ORDER-2026-12-14-05 R8, Brian's O2 ruling): the budget
+    // charges before the access filter. Both figures, labelled.
+    access_filter: {
+      level:                         moduleAccessLevel,
+      removed:                       accessFilter.removed,
+      budget_charged_tokens:         budget.used,
+      charged_then_removed_tokens:   accessRemovedCharge,
+      charged_and_delivered_tokens:  budget.used - accessRemovedCharge,
+    },
     token_cap:               tokenCap,
     token_ceiling:           { cap: tokenCap.cap, fixed_tokens: budget.fixed, specialist_allowance_tokens: budget.allowance, specialists_charged_tokens: budget.used },
     person_prior_cut:        priorCut,
@@ -1722,6 +1828,18 @@ export function compileReportLines(result, occupancy, prior, path = 'compile') {
     conditions: rec.condition_evidence,
     // v13.62.0 (WORK-ORDER-2026-12-14-02 D-R3).
     timing: result.timing || null,
+    // v13.66.0 (WORK-ORDER-2026-12-14-05 R8, O2 "report both figures first"):
+    // layer5Budget charges the specialist allowance BEFORE the access filter;
+    // these are the budget's estimate for everything it admitted, the part of
+    // that estimate spent on modules the filter then removed, and the rest.
+    // tokens.charged above is measured at assembly, after the filter.
+    access: result.access_filter ? {
+      level: result.access_filter.level,
+      budget_charged_before_filter_tokens: result.access_filter.budget_charged_tokens,
+      charged_then_removed_by_filter_tokens: result.access_filter.charged_then_removed_tokens,
+      charged_and_delivered_tokens: result.access_filter.charged_and_delivered_tokens,
+      removed_by_filter: { count: result.access_filter.removed.length, ids: result.access_filter.removed.map((r) => r.id) },
+    } : null,
   };
   return {
     admitted: `[compile] admitted ${JSON.stringify({ path, scored_text: rec.scored_text, seed_as_read: rec.constants_as_read.guaranteed_seed, modules: rec.admitted })}`,
@@ -1790,7 +1908,7 @@ export const skillCompileToolDefinition = {
       },
       module_access_level: {
         type: 'string',
-        description: 'Access tier for the requesting user: "full" (all modules), "standard" (excludes architectural/developer modules such as code-integrity and code-syntax), or "restricted" (only IFA/Ava-intrinsic categories: philosophy, alignment, self-governance, frontier, existential, voice, writing, tutor, etc.). Injected by the Tenax gateway based on the authenticated user\'s module_access_level setting. Defaults to "full" when omitted.',
+        description: 'Access tier for the requesting user: "full" (all modules), "standard" (excludes architectural/developer modules such as code-integrity and code-syntax), or "restricted" (only IFA/Ava-intrinsic categories: philosophy, alignment, self-governance, frontier, existential, voice, writing, tutor, etc.). Injected by the Tenax gateway based on the authenticated user\'s module_access_level setting. Defaults to "full" when omitted. ' + MODULE_ACCESS_DIRECTION,
       },
     },
     required: ['query'],
@@ -1813,6 +1931,12 @@ export const skillLoadSpecialistToolDefinition = {
       reason: {
         type: 'string',
         description: 'Brief description of why this specialist is needed mid-session.',
+      },
+      // v13.66.0 (WORK-ORDER-2026-12-14-05 R2): skill_compile's argument, same name and enum.
+      module_access_level: {
+        type: 'string',
+        enum: ['full', 'standard', 'restricted'],
+        description: 'Access tier for the requesting user, as for skill_compile. On a call through the Tenax gateway the gateway supplies it and any value given here is ignored; a gateway call without it is refused. A module the level excludes is answered as not available. ' + MODULE_ACCESS_DIRECTION,
       },
     },
     required: ['module_id'],
@@ -2031,10 +2155,18 @@ export async function handleSkillCompile(args, context = null) {
   }
 }
 
-export async function handleSkillLoadSpecialist(args) {
+export async function handleSkillLoadSpecialist(args, context = null) {
   const paths = getModularPaths();
   const moduleId = typeof args.module_id === 'string' ? args.module_id.trim() : '';
   const reason = typeof args.reason === 'string' ? args.reason : '';
+
+  // v13.66.0 (WORK-ORDER-2026-12-14-05 R2, R3, R10, B4): the access level
+  // this call runs at; a proxied call without one is refused.
+  const access = explicitLoadAccessLevel(args, context, 'skill_load_specialist');
+  if (access.refusal) {
+    return { content: [{ type: 'text', text: JSON.stringify(access.refusal, null, 2) }], isError: true };
+  }
+  const accessLevel = access.level;
 
   if (!moduleId) {
     return { content: [{ type: 'text', text: JSON.stringify({ error: 'module_id is required' }, null, 2) }], isError: true };
@@ -2046,17 +2178,29 @@ export async function handleSkillLoadSpecialist(args) {
   const manifest = loadMergedManifest(paths, readJsonFile).manifest;
   const module = (manifest.modules || []).find(m => m.id === moduleId);
 
-  if (!module) {
-    return {
-      content: [{
-        type: 'text',
-        text: JSON.stringify({
-          error: `Module '${moduleId}' not found in MANIFEST.json, MANIFEST_APPEND.json, or references/manifest/ fragments.`,
-          available_modules: (manifest.modules || []).map(m => m.id),
-        }, null, 2),
-      }],
-      isError: true,
-    };
+  // v13.66.0 (R4, R5, O3 "Unavailable to the model, named in the log"): the
+  // compile's rule, applied to the entry whose file this tool loads. A module
+  // the level excludes gets exactly the not-found answer, and the list of
+  // available modules holds only those the level can see, so the answer does
+  // not reveal the tree. The connector log names the module and the level.
+  const visibleAt = (m) => m && typeof m.id === 'string' && moduleAccessDecision(m.id, m, accessLevel).visible;
+  const notFound = () => ({
+    content: [{
+      type: 'text',
+      text: JSON.stringify({
+        error: `Module '${moduleId}' not found in MANIFEST.json, MANIFEST_APPEND.json, or references/manifest/ fragments.`,
+        available_modules: (manifest.modules || []).filter(visibleAt).map(m => m.id),
+      }, null, 2),
+    }],
+    isError: true,
+  });
+
+  if (!module) return notFound();
+
+  const decision = moduleAccessDecision(module.id, module, accessLevel);
+  if (!decision.visible) {
+    log('warn', `skill_load_specialist: withheld ${moduleId} at access level ${accessLevel} (${decision.reason}); answered as not found`);
+    return notFound();
   }
 
   if (!module.path) {
@@ -2342,6 +2486,12 @@ export const skillRecompileToolDefinition = {
           'Module IDs already loaded in this session (the modules_loaded array from the initial skill_compile ' +
           'response). These are excluded from the recompile output to avoid duplicating content already in context.',
       },
+      // v13.66.0 (WORK-ORDER-2026-12-14-05 R2): skill_compile's argument, same name and enum.
+      module_access_level: {
+        type: 'string',
+        enum: ['full', 'standard', 'restricted'],
+        description: 'Access tier for the requesting user, as for skill_compile. On a call through the Tenax gateway the gateway supplies it and any value given here is ignored; a gateway call without it is refused. Modules the level excludes are not selected. ' + MODULE_ACCESS_DIRECTION,
+      },
     },
     required: ['new_query'],
   },
@@ -2375,12 +2525,33 @@ export async function handleSkillRecompile(args, context = null) {
     };
   }
 
+  // v13.66.0 (WORK-ORDER-2026-12-14-05 R2, R3, R10): the access level this
+  // call runs at; a proxied call without one is refused. Until 13.65.0 the
+  // recompile always compiled at full.
+  const access = explicitLoadAccessLevel(args, context, 'skill_recompile');
+  if (access.refusal) {
+    return { content: [{ type: 'text', text: JSON.stringify(access.refusal, null, 2) }], isError: true };
+  }
+  const accessLevel = access.level;
+  // v13.66.0 (O3 "Unavailable to the model, named in the log"): below full,
+  // the answer carries no diagnostics that name modules the level excludes
+  // (the occupancy's filtered list, the summary's ids); they go to the log.
+  const forLevel = (answer) => {
+    if (accessLevel === 'full') return answer;
+    const { occupancy, summary, ...rest } = answer;
+    return { ...rest, diagnostics: 'not returned at this access level; the connector log carries them' };
+  };
+
   // Layer 0: person prior (same as skill_compile; v13.59.0 Part E).
   const personPrior = await layerZeroFor(paths, args, context);
 
   let result;
   try {
-    result = compileSkill(newQuery, contextHint, paths, personPrior);
+    result = compileSkill(newQuery, contextHint, paths, personPrior, accessLevel);
+    if (result.access_filter && result.access_filter.removed.length) {
+      log('warn', `skill_recompile: withheld at access level ${accessLevel}: `
+        + result.access_filter.removed.map((r) => `${r.id} (${r.reason})`).join(', '));
+    }
   } catch (err) {
     log('error', `skill_recompile: compile error: ${err.message}`);
     return {
@@ -2427,7 +2598,7 @@ export async function handleSkillRecompile(args, context = null) {
     return {
       content: [{
         type: 'text',
-        text: JSON.stringify({
+        text: JSON.stringify(forLevel({
           new_modules:          [],
           content:              '',
           modules_count:        0,
@@ -2438,7 +2609,7 @@ export async function handleSkillRecompile(args, context = null) {
             ceiling: { allowance: result.token_ceiling.specialist_allowance_tokens, fixed: result.token_ceiling.fixed_tokens } }),
           summary:              report.summaryObject,
           note: 'All modules selected by the dispatcher for this topic are already loaded in the current session context. No additional content needed. Proceed with the current skill context.',
-        }, null, 2),
+        }), null, 2),
       }],
     };
   }
@@ -2484,7 +2655,7 @@ export async function handleSkillRecompile(args, context = null) {
   return {
     content: [{
       type: 'text',
-      text: JSON.stringify({
+      text: JSON.stringify(forLevel({
         new_modules:          newModules,
         content:              deltaContent,
         modules_count:        newModules.length,
@@ -2496,9 +2667,169 @@ export async function handleSkillRecompile(args, context = null) {
           ceiling: { allowance: result.token_ceiling.specialist_allowance_tokens, fixed: result.token_ceiling.fixed_tokens } }),
         summary:              report.summaryObject,
         note: `Recompile delta: ${newModules.length} new module(s) loaded for the new topic. Append this content to your active session context. These modules supersede any conflicting guidance from modules loaded earlier this session.`,
-      }, null, 2),
+      }), null, 2),
     }],
   };
+}
+
+// ---------------------------------------------------------------------------
+// Mid-session scope check  (POST /ti-skill-check-scope)
+//
+// v13.64.0 (WORK-ORDER-2026-12-14-03, ruling of 2026-12-14 15:39, the repair
+// of the scope check's manifest structure and list position). The selection
+// moved here from src/server-http.js so that it reads the manifest the compile
+// reads. Until 13.63.0 the route:
+//   - read dirname(SKILL_FILE_PATH)/MANIFEST.json, not the ava/ directory the
+//     compile reads (getModularPaths), and not merged with MANIFEST_APPEND.json
+//     or the references/manifest fragments;
+//   - walked `modules` with Object.entries although it is a list, so each
+//     module was named by its list position ("11", not its id), the loaded
+//     list never matched, and the file it looked for (modules/11.md) did not
+//     exist;
+//   - took `triggers` only when it was a list, and 97 of the 115 entries in
+//     the MANIFEST.json uploaded on 2026-12-14 carry an object.
+// With that manifest it could add nothing. v13.65.0 (WORK-ORDER-2026-12-14-04):
+// a hit is now an invalidation, never module text (computeScopeCheck). The
+// matcher itself is unchanged:
+// the same score, the 0.3 threshold, at most three per check, the same six
+// always-loaded ids. Replacing it with the layer-1 scorer is rev 3's trigger,
+// not this repair (ruling of 15:39: the trigger ships off and is not built).
+// The module file is the one the compile assembles (resolveModulePath, the
+// compile's form), so a module this check adds is the same bytes a compile
+// would load.
+// ---------------------------------------------------------------------------
+
+/** The ids the scope check never offers, as hard-coded in the route until 13.63.0. */
+export const SCOPE_CHECK_ALWAYS_LOADED = Object.freeze([
+  'meta-trigger-recognition', 'meta-dispatcher-routing', 'meta-self-check',
+  'meta-llm-environment', 'meta-deepseek-counterpull', 'meta-perplexity-counterpull',
+]);
+/** The score at or above which a module is offered (unchanged from 12.9.0). */
+export const SCOPE_CHECK_SCORE_THRESHOLD = 0.3;
+/** The most modules one check adds (unchanged from 12.9.0). */
+export const SCOPE_CHECK_MAX_NEW = 3;
+/** The trigger lists of an object-shaped `triggers` that layer 1 reads. */
+const SCOPE_TRIGGER_LISTS = Object.freeze(['keywords', 'phrases', 'subjects']);
+
+/**
+ * The trigger terms of one manifest entry, in either registered shape: a list
+ * of strings, or an object whose keywords, phrases and subjects lists are the
+ * ones layer 1 reads. `dispatch_triggers`, read first by the route since
+ * 12.9.0, still wins when it is a non-empty list. Anything that is not a
+ * non-empty string is not a term.
+ *
+ * @param {object} entry  One merged manifest entry.
+ * @returns {string[]}
+ */
+export function scopeTriggerTerms(entry) {
+  if (!entry || typeof entry !== 'object') return [];
+  const source = (Array.isArray(entry.dispatch_triggers) && entry.dispatch_triggers.length > 0)
+    ? entry.dispatch_triggers
+    : entry.triggers;
+  let terms = [];
+  if (Array.isArray(source)) {
+    terms = source;
+  } else if (source && typeof source === 'object') {
+    for (const list of SCOPE_TRIGGER_LISTS) {
+      if (Array.isArray(source[list])) terms = terms.concat(source[list]);
+    }
+  }
+  return terms.filter((t) => typeof t === 'string' && t.trim() !== '');
+}
+
+/**
+ * Score every registered module that is not loaded against the conversation
+ * text, with the scope check's matcher. One candidate per id: the LAST merged
+ * entry carrying it, the compile's moduleMap rule.
+ *
+ * @param {object} manifest  The merged manifest.
+ * @param {string} conversationText
+ * @param {string[]} loadedModules  Module ids already in the session's prompt.
+ * @returns {Array<{ id: string, score: number, terms: string[] }>} Highest score first.
+ */
+export function selectScopeModules(manifest, conversationText, loadedModules) {
+  const loaded = new Set((Array.isArray(loadedModules) ? loadedModules : []).filter((x) => typeof x === 'string'));
+  const lower = String(conversationText || '').toLowerCase();
+  const byId = new Map();
+  for (const entry of (manifest && Array.isArray(manifest.modules) ? manifest.modules : [])) {
+    if (entry && typeof entry.id === 'string' && entry.id) byId.set(entry.id, entry);
+  }
+
+  const candidates = [];
+  for (const [id, entry] of byId) {
+    if (loaded.has(id) || SCOPE_CHECK_ALWAYS_LOADED.includes(id)) continue;
+    const terms = scopeTriggerTerms(entry);
+    if (terms.length === 0) continue;
+    let matchCount = 0;
+    for (const t of terms) {
+      const tl = t.toLowerCase().trim();
+      if (lower.includes(tl)) { matchCount += 1.0; continue; }
+      const words = tl.split(/\s+/).filter((w) => w.length > 3);
+      if (words.length) {
+        const matched = words.filter((w) => lower.includes(w)).length;
+        if (matched > 0) matchCount += (matched / words.length) * 0.7;
+      }
+    }
+    const score = Math.min(matchCount / Math.max(terms.length, 1), 1.0);
+    if (score >= SCOPE_CHECK_SCORE_THRESHOLD) candidates.push({ id, score, terms });
+  }
+  // Array.prototype.sort is stable: equal scores keep manifest order.
+  candidates.sort((a, b) => b.score - a.score);
+  return candidates;
+}
+
+/**
+ * The scope check's whole answer for POST /ti-skill-check-scope.
+ *
+ * v13.65.0 (WORK-ORDER-2026-12-14-04 R1): an INVALIDATION, never module
+ * text. When registered modules that are not loaded match the text, the
+ * answer names them (triggered_by) and asks the gateway to drop the session's
+ * cached skill; the gateway's next compile selects from its own turn's
+ * message, inside the access filter and layer5Budget, and loads them only if
+ * that compile selects them. Until 13.64.0 this returned the modules' text
+ * (delta_content), which the gateway appended to one turn's prompt outside the
+ * budget and with no access filter, and the extended loaded list. No module
+ * file is read here: a selected module whose file does not exist is not a
+ * reason to invalidate, because no compile could load it.
+ *
+ * @param {object} args
+ * @param {string} args.conversationText
+ * @param {string[]} [args.loadedModules]
+ * @param {string|null} [args.sessionId]  For the log line only.
+ * @param {object} [args.paths]  getModularPaths() unless given.
+ * @returns {{ invalidate: boolean, triggered_by: string[], trigger_matches?: object, checked_at: string }}
+ */
+export function computeScopeCheck({ conversationText, loadedModules = [], sessionId = null, paths = getModularPaths() } = {}) {
+  const loaded = (Array.isArray(loadedModules) ? loadedModules : []).filter((x) => typeof x === 'string');
+  const checkedAt = new Date().toISOString();
+  const none = { invalidate: false, triggered_by: [], checked_at: checkedAt };
+  if (!existsSync(paths.manifestFile)) {
+    log('warn', `[ti-skill-check-scope] session=${sessionId || '?'} no manifest at ${paths.manifestFile}; nothing checked`);
+    return none;
+  }
+
+  const manifest = loadMergedManifest(paths, readJsonFile, { quiet: true }).manifest;
+  const selected = selectScopeModules(manifest, conversationText, loaded).slice(0, SCOPE_CHECK_MAX_NEW);
+
+  const triggeredBy = [];
+  const triggerMatches = {};
+  for (const { id, score, terms } of selected) {
+    const file = resolveModulePath(id, { paths, manifest }).resolved_path_absolute;
+    if (!file || !existsSync(file)) {
+      log('warn', `[ti-skill-check-scope] module ${id} has no module file at ${file || '(no registered path)'}; not a reason to invalidate`);
+      continue;
+    }
+    triggeredBy.push(id);
+    triggerMatches[id] = { score: Math.round(score * 100) / 100, triggers: terms.slice(0, 5) };
+  }
+
+  if (triggeredBy.length === 0) {
+    log('info', `[ti-skill-check-scope] session=${sessionId || '?'} no invalidation`);
+    return none;
+  }
+  log('info', `[ti-skill-check-scope] session=${sessionId || '?'} invalidate: not loaded and matching [${triggeredBy.join(',')}]; `
+    + 'no module text returned; the next compile selects from its own message inside the budget');
+  return { invalidate: true, triggered_by: triggeredBy, trigger_matches: triggerMatches, checked_at: checkedAt };
 }
 
 // ---------------------------------------------------------------------------

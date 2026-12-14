@@ -1,0 +1,272 @@
+{
+  "root": "<claude-connector>",
+  "files": 221,
+  "compile_calls": [
+    {
+      "file": "src/tools/skill-modular.js",
+      "line": 2078,
+      "in_function": "handleSkillCompile",
+      "arguments": [
+        "query",
+        "contextHint",
+        "paths",
+        "personPrior",
+        "moduleAccessLevel"
+      ],
+      "passes_access_level": true,
+      "access_argument": "moduleAccessLevel"
+    },
+    {
+      "file": "src/tools/skill-modular.js",
+      "line": 2550,
+      "in_function": "handleSkillRecompile",
+      "arguments": [
+        "newQuery",
+        "contextHint",
+        "paths",
+        "personPrior",
+        "accessLevel"
+      ],
+      "passes_access_level": true,
+      "access_argument": "accessLevel"
+    }
+  ],
+  "entry_points": [
+    {
+      "function": "handleSkillCompile",
+      "callers": [
+        {
+          "file": "scripts/criterion8-check.mjs",
+          "line": 82,
+          "in_function": "main",
+          "arguments": [
+            "{ query: q.query, session_id: ' ', module_access_level: ' ' "
+          ],
+          "passes_context": false
+        },
+        {
+          "file": "src/server-http.js",
+          "line": 1433,
+          "in_function": "dispatchToolCallCore",
+          "arguments": [
+            "args",
+            "context"
+          ],
+          "passes_context": true
+        },
+        {
+          "file": "src/server-http.js",
+          "line": 4529,
+          "in_function": "sameFileAuthQuery",
+          "arguments": [
+            "{ query, context_hint, person_name, session_id, module_acces"
+          ],
+          "passes_context": false
+        }
+      ]
+    },
+    {
+      "function": "handleSkillRecompile",
+      "callers": [
+        {
+          "file": "src/server-http.js",
+          "line": 1435,
+          "in_function": "dispatchToolCallCore",
+          "arguments": [
+            "args",
+            "context"
+          ],
+          "passes_context": true
+        }
+      ]
+    },
+    {
+      "function": "handleSkillLoadSpecialist",
+      "callers": [
+        {
+          "file": "src/server-http.js",
+          "line": 1434,
+          "in_function": "dispatchToolCallCore",
+          "arguments": [
+            "args",
+            "context"
+          ],
+          "passes_context": true
+        }
+      ]
+    }
+  ],
+  "access_rule": [
+    {
+      "file": "src/tools/skill-modular.js",
+      "line": 1192,
+      "call": "moduleAccessDecision",
+      "in_function": "filterModuleAccess"
+    },
+    {
+      "file": "src/tools/skill-modular.js",
+      "line": 1446,
+      "call": "filterModuleAccess",
+      "in_function": "compileSkill"
+    },
+    {
+      "file": "src/tools/skill-modular.js",
+      "line": 2165,
+      "call": "explicitLoadAccessLevel",
+      "in_function": "handleSkillLoadSpecialist"
+    },
+    {
+      "file": "src/tools/skill-modular.js",
+      "line": 2186,
+      "call": "moduleAccessDecision",
+      "in_function": "handleSkillLoadSpecialist"
+    },
+    {
+      "file": "src/tools/skill-modular.js",
+      "line": 2200,
+      "call": "moduleAccessDecision",
+      "in_function": "handleSkillLoadSpecialist"
+    },
+    {
+      "file": "src/tools/skill-modular.js",
+      "line": 2531,
+      "call": "explicitLoadAccessLevel",
+      "in_function": "handleSkillRecompile"
+    }
+  ],
+  "module_readers": [
+    {
+      "file": "scripts/wo-2026-12-12-06-live-check.mjs",
+      "line": 204,
+      "in_function": "measureGuaranteed",
+      "applies_access_rule": false
+    },
+    {
+      "file": "scripts/wo-2026-12-14-01-ceiling-search.mjs",
+      "line": 335,
+      "in_function": "runCeilingSearch",
+      "applies_access_rule": false
+    },
+    {
+      "file": "scripts/wo-2026-12-14-02-residue-search.mjs",
+      "line": 108,
+      "in_function": "runResidueSearch",
+      "applies_access_rule": false
+    },
+    {
+      "file": "src/tools/always-load-census.js",
+      "line": 119,
+      "in_function": "walkAlwaysLoadSurfaces",
+      "applies_access_rule": false
+    },
+    {
+      "file": "src/tools/always-load-census.js",
+      "line": 202,
+      "in_function": "measureAlwaysLoadFloor",
+      "applies_access_rule": false
+    },
+    {
+      "file": "src/tools/always-load-census.js",
+      "line": 260,
+      "in_function": "runAlwaysLoadCheck",
+      "applies_access_rule": false
+    },
+    {
+      "file": "src/tools/module-files.js",
+      "line": 381,
+      "in_function": "lastEntryFor",
+      "applies_access_rule": false
+    },
+    {
+      "file": "src/tools/module-files.js",
+      "line": 390,
+      "in_function": "resolveModulePath",
+      "applies_access_rule": false
+    },
+    {
+      "file": "src/tools/module-files.js",
+      "line": 516,
+      "in_function": "resolveAllModules",
+      "applies_access_rule": false
+    },
+    {
+      "file": "src/tools/module-files.js",
+      "line": 630,
+      "in_function": "moduleWriteGuard",
+      "applies_access_rule": false
+    },
+    {
+      "file": "src/tools/module-files.js",
+      "line": 910,
+      "in_function": "compileIntegrity",
+      "applies_access_rule": false
+    },
+    {
+      "file": "src/tools/module-files.js",
+      "line": 1222,
+      "in_function": "planQuarantine",
+      "applies_access_rule": false
+    },
+    {
+      "file": "src/tools/skill-content.js",
+      "line": 1695,
+      "in_function": "collectRequestedModulePaths",
+      "applies_access_rule": false
+    },
+    {
+      "file": "src/tools/skill-content.js",
+      "line": 1811,
+      "in_function": "handleModuleRead",
+      "applies_access_rule": false
+    },
+    {
+      "file": "src/tools/skill-content.js",
+      "line": 1934,
+      "in_function": "handleModuleResolve",
+      "applies_access_rule": false
+    },
+    {
+      "file": "src/tools/skill-modular.js",
+      "line": 969,
+      "in_function": "hydrateLineCounts",
+      "applies_access_rule": false
+    },
+    {
+      "file": "src/tools/skill-modular.js",
+      "line": 1414,
+      "in_function": "compileSkill",
+      "applies_access_rule": true
+    },
+    {
+      "file": "src/tools/skill-modular.js",
+      "line": 2219,
+      "in_function": "handleSkillLoadSpecialist",
+      "applies_access_rule": true
+    },
+    {
+      "file": "src/tools/skill-modular.js",
+      "line": 2639,
+      "in_function": "handleSkillRecompile",
+      "applies_access_rule": true
+    },
+    {
+      "file": "src/tools/skill-modular.js",
+      "line": 2817,
+      "in_function": "computeScopeCheck",
+      "applies_access_rule": false
+    },
+    {
+      "file": "src/tools/skill.js",
+      "line": 1021,
+      "in_function": "groupedModuleAudit",
+      "applies_access_rule": false
+    }
+  ],
+  "summary": {
+    "compile_calls": 2,
+    "compile_calls_without_access_level": 0,
+    "explicit_loader_callers_without_context": 0,
+    "module_readers": 21,
+    "module_readers_without_access_rule": 18
+  }
+}

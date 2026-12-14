@@ -1,0 +1,56 @@
+{
+ "version": "13.65.0",
+ "previous": "13.64.0",
+ "work_orders": [
+  "WORK-ORDER-2026-12-14-04 (invalidate and rebuild), R1 on the connector side"
+ ],
+ "instruction_quoted": "can you implement the attached fixes",
+ "rulings": "Brian, 2026-12-14: O2 \"Rebuild on upload\", O1 \"Key by user\" (both gateway-side).",
+ "deploy_order": "Either order with Gateway 2.435.0: 2.434.0 appends nothing when no delta_content arrives; 2.435.0 ignores a 13.64.0 answer.",
+ "companion_release": "Gateway 2.435.0.",
+ "changed_files": {
+  "src/tools/skill-modular.js": "computeScopeCheck returns { invalidate, triggered_by, trigger_matches, checked_at }; no module text, no module file read; CRLF kept",
+  "src/server-http.js": "route comment; error answer { error, invalidate: false, triggered_by: [], checked_at }; CRLF kept",
+  "src/tests/wo-2026-12-14-03.test.js": "CHANGED: same 12 tests and names, reading triggered_by; the delta_content and modules_loaded assertions removed",
+  "src/tests/wo-2026-12-14-04.test.js": "NEW: 5 tests (C1)",
+  "src/tests/always-load-census.test.js": "CHANGED: hash pin names 13.65.0 (renamed, same count)",
+  "scripts/verify-wo-2026-12-14-04-mutations.mjs": "NEW: 5 mutations",
+  "package.json": "13.65.0; script wo-2026-12-14-04:mutations",
+  "CHANGELOG-v13.65.0.md": "NEW",
+  "DELIVERY-v13.65.0.json": "NEW"
+ },
+ "full_suite": {
+  "runner": "node cc_suite.mjs <tree> <out.json> 2 (one process per test file), node v22.23.5",
+  "before": {
+   "artifact": "13.64.0 (this session's delivery)",
+   "files": 103,
+   "tests": 1738,
+   "pass": 1680,
+   "fail": 41,
+   "skipped": 17,
+   "cancelled": 0
+  },
+  "after": {
+   "artifact": "13.65.0",
+   "files": 104,
+   "tests": 1743,
+   "pass": 1685,
+   "fail": 41,
+   "skipped": 17,
+   "cancelled": 0
+  },
+  "net_new_failures": 0,
+  "executed_delta": "+5, all in src/tests/wo-2026-12-14-04.test.js; every other file identical in counts and failure names (wo-2026-12-14-03: same 12 names, criteria changed as above; always-load-census: one test renamed 13.64.0 -> 13.65.0)",
+  "baseline_red_carried": 41
+ },
+ "mutation_runner": {
+  "this_order": "5/5 red, controls green",
+  "wo-2026-12-14-03": "12/12 red",
+  "earlier_verifiers": "identical to 13.63.0's runs"
+ },
+ "queued_not_done": [
+  "handleSkillRecompile compiles at full access (no module_access_level), and skill_recompile is in the gateway's chat tool whitelist: the model can load modules a restricted user's level excludes. Pre-existing; needs a ruling (see Gateway 2.435.0's record).",
+  "computeScopeCheck applies no access filter; an excluded module can prompt an invalidation whose rebuild cannot load it (a wasted compile, no exposure)."
+ ],
+ "line_endings": "skill-modular.js and server-http.js stay CRLF."
+}

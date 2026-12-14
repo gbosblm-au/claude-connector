@@ -558,6 +558,7 @@ import {
   handleDispatchRuleAdd,
   handleModulesRestoreFromWp,
   getModularPaths,
+  computeScopeCheck,
 } from "./tools/skill-modular.js";
 // v13.38.0 (WO-2026-11-20-03): removing a module file (quarantine, restore,
 // purge, the event log) and the cross-module consistency audit.
@@ -1430,7 +1431,7 @@ async function dispatchToolCallCore(name, args, context = null) {
         case "skill_consistency_audit": return handleSkillConsistencyAudit(args);
         // ---------- Modular Skill System (v11.0.0) ----------
         case "skill_compile":           return await handleSkillCompile(args, context);
-        case "skill_load_specialist":   return await handleSkillLoadSpecialist(args);
+        case "skill_load_specialist":   return await handleSkillLoadSpecialist(args, context);
         case "skill_recompile":         return await handleSkillRecompile(args, context);
         case "personality_write": {
           const _personalityResult = await handlePersonalityWrite(args, context);
@@ -4565,7 +4566,9 @@ app.post("/ti-skill-compile", async (req, res) => {
 // POST /ti-skill-check-scope  (v12.9.0)
 // Mid-session skill scope check. Called by the Tenax gateway at turns 2, 5, and 10
 // to detect whether the conversation has entered territory requiring specialist
-// modules not loaded at initial compile time. Returns delta module content only.
+// modules not loaded at initial compile time. v13.65.0: returns an invalidation
+// naming those modules, never their text (it returned delta module content until
+// 13.64.0).
 // Auth: X-Railway-Restore-Token (same as /ti-skill-compile).
 app.post("/ti-skill-check-scope", async (req, res) => {
   if (!SKILL_ENABLED) {
@@ -4584,86 +4587,23 @@ app.post("/ti-skill-check-scope", async (req, res) => {
     return res.status(400).json({ error: "conversation_text is required." });
   }
 
+  // v13.65.0 (WORK-ORDER-2026-12-14-04): the answer is an invalidation (ids,
+  // never module text); see computeScopeCheck.
+  // v13.64.0 (WORK-ORDER-2026-12-14-03): the selection is computeScopeCheck
+  // in src/tools/skill-modular.js, which reads the manifest the compile reads
+  // (merged, a list, by id). Until 13.63.0 it was inline here and read
+  // dirname(SKILL_FILE_PATH)/MANIFEST.json by list position; see that function.
   try {
-    const manifestPath = SKILL_BASE_DIR ? pathJoin(SKILL_BASE_DIR, "MANIFEST.json") : null;
-    if (!manifestPath || !existsSync(manifestPath)) {
-      return res.json({ new_modules: [], modules_loaded: loaded_modules, delta_content: null, checked_at: new Date().toISOString() });
-    }
-
-    let manifest;
-    try { manifest = JSON.parse(readFileSync(manifestPath, "utf8")); } catch {
-      return res.json({ new_modules: [], modules_loaded: loaded_modules, delta_content: null, checked_at: new Date().toISOString() });
-    }
-
-    const modules   = manifest.modules || {};
-    const loadedSet = new Set(loaded_modules);
-    const ALWAYS_LOADED = new Set(["meta-trigger-recognition", "meta-dispatcher-routing", "meta-self-check", "meta-llm-environment", "meta-deepseek-counterpull", "meta-perplexity-counterpull"]);
-    const SCORE_THRESHOLD   = 0.3;
-    const MAX_NEW_PER_CHECK = 3;
-    const lower = conversation_text.toLowerCase();
-
-    const candidates = [];
-    for (const [moduleId, entry] of Object.entries(modules)) {
-      if (loadedSet.has(moduleId) || ALWAYS_LOADED.has(moduleId)) continue;
-      const triggers = entry.dispatch_triggers || entry.triggers || [];
-      if (!triggers.length) continue;
-      let matchCount = 0;
-      for (const t of triggers) {
-        const tl = String(t).toLowerCase().trim();
-        if (!tl) continue;
-        if (lower.includes(tl)) { matchCount += 1.0; continue; }
-        const words = tl.split(/\s+/).filter(w => w.length > 3);
-        if (words.length) {
-          const matched = words.filter(w => lower.includes(w)).length;
-          if (matched > 0) matchCount += (matched / words.length) * 0.7;
-        }
-      }
-      const score = Math.min(matchCount / Math.max(triggers.length, 1), 1.0);
-      if (score >= SCORE_THRESHOLD) candidates.push({ moduleId, score, entry });
-    }
-    candidates.sort((a, b) => b.score - a.score);
-    const selected = candidates.slice(0, MAX_NEW_PER_CHECK);
-
-    const newModules    = [];
-    const triggerMatches = {};
-    const chunks        = [];
-    const modulesDir    = pathJoin(SKILL_BASE_DIR, "modules");
-
-    for (const { moduleId, score, entry } of selected) {
-      const paths = [
-        pathJoin(modulesDir, moduleId + ".md"),
-        pathJoin(SKILL_BASE_DIR, moduleId + ".md"),
-      ];
-      let content = null;
-      for (const p of paths) {
-        if (existsSync(p)) { content = readFileSync(p, "utf8"); break; }
-      }
-      if (!content) { log("warn", `[ti-skill-check-scope] Module file not found: ${moduleId}`); continue; }
-
-      newModules.push(moduleId);
-      triggerMatches[moduleId] = { score: Math.round(score * 100) / 100, triggers: (entry.dispatch_triggers || entry.triggers || []).slice(0, 5) };
-      const body = content.replace(/^---[\s\S]*?---[\s]*?\n/m, "").trim();
-      chunks.push(`### Module: ${moduleId}\n\n${body}`);
-    }
-
-    const sep = "\n\n---\n\n";
-    const deltaContent = chunks.length
-      ? `\n\n---\n\n## Mid-Session Specialist Modules\n\n${chunks.join(sep)}\n\n---\n`
-      : null;
-
-    log("info", `[ti-skill-check-scope] session=${session_id || "?"} new=${newModules.join(",") || "none"}`);
-    return res.json({
-      new_modules:     newModules,
-      modules_loaded:  [...loaded_modules, ...newModules],
-      delta_content:   deltaContent,
-      trigger_matches: Object.keys(triggerMatches).length ? triggerMatches : undefined,
-      checked_at:      new Date().toISOString(),
-    });
+    return res.json(computeScopeCheck({
+      conversationText: conversation_text,
+      loadedModules:    loaded_modules,
+      sessionId:        typeof session_id === "string" ? session_id : null,
+    }));
 
   } catch (err) {
     log("error", `[ti-skill-check-scope] exception: ${err.message}`);
     return res.status(500).json({
-      error: err.message, new_modules: [], modules_loaded: loaded_modules, delta_content: null, checked_at: new Date().toISOString(),
+      error: err.message, invalidate: false, triggered_by: [], checked_at: new Date().toISOString(),
     });
   }
 });

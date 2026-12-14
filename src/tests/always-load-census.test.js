@@ -215,10 +215,16 @@ describe( 'scope: the compile files are the ones this release says they are', ()
   // its result and summary line (measurement only). skill-occupancy.js is unchanged.
   // CHANGED (13.63.0, WORK-ORDER-2026-12-14-02 C-R4): skill-modular.js matches phrases and subjects at
   // token boundaries. skill-occupancy.js is unchanged.
-  test( 'skill-modular.js and skill-occupancy.js carry the 13.63.0 hashes', async () => {
+  // CHANGED (13.64.0, WORK-ORDER-2026-12-14-03): skill-modular.js gains computeScopeCheck, the scope
+  // check's selection moved from server-http.js. The compile is untouched. skill-occupancy.js is unchanged.
+  // CHANGED (13.65.0, WORK-ORDER-2026-12-14-04 R1): computeScopeCheck answers with an invalidation, never
+  // module text. The compile is untouched. skill-occupancy.js is unchanged.
+  // CHANGED (13.66.0, WORK-ORDER-2026-12-14-05): the access filter is one function (filterModuleAccess),
+  // called by the compile and both explicit-load tools. skill-occupancy.js is unchanged.
+  test( 'skill-modular.js and skill-occupancy.js carry the 13.66.0 hashes', async () => {
     const { createHash } = await import( 'node:crypto' );
     const sha = ( rel ) => createHash( 'sha256' ).update( readFileSync( new URL( `../tools/${ rel }`, import.meta.url ) ) ).digest( 'hex' );
-    assert.equal( sha( 'skill-modular.js' ), '4b6d5cf6152a0599d48d76865877a781c9a87eb862e3a221c3c57f3fdf7580bf' );
+    assert.equal( sha( 'skill-modular.js' ), '26dc969b5c75d618de6e6d3db11d419f88effdbff59e67fc88e63ef38f76904a' );
     assert.equal( sha( 'skill-occupancy.js' ), '7c8a82e15365094bca57bfef984e22a7129559c060e3f9c4b79e25cd1bc2f370' );
   } );
 } );

@@ -1,0 +1,60 @@
+{
+ "version": "13.64.0",
+ "previous": "13.63.0",
+ "work_orders": [
+  "WORK-ORDER-2026-12-14-03 rev 2, re-scoped by Brian's ruling of 2026-12-14 15:39 (defect repairs only; rev 3 to formalise)"
+ ],
+ "instruction_quoted": "Build now, from this message, the items that are defect repairs rather than dispatch changes: the scope-check manifest structure and list-position defect, the delta against content field name, the missing loaded-module list, the shared text source, and the cache key excluding the user. ... Do not build the trigger; it ships off.",
+ "activation_ruling": "Asked before building whether repairs that switch dormant paths on should land live; Brian answered \"Repair as listed (goes live)\".",
+ "deploy_order": "With Gateway 2.434.0. Either order works: 2.434.0 against 13.63.0 sends compileQuery to a scope check that still selects nothing; 13.64.0 against 2.433.0 lets the scope check select from the last three messages.",
+ "companion_release": "Gateway 2.434.0 (the file-module recompile, the shared text source, the per-user cache key).",
+ "changed_files": {
+  "src/tools/skill-modular.js": "NEW exports computeScopeCheck, selectScopeModules, scopeTriggerTerms, SCOPE_CHECK_ALWAYS_LOADED, SCOPE_CHECK_SCORE_THRESHOLD, SCOPE_CHECK_MAX_NEW; the compile is untouched; CRLF kept",
+  "src/server-http.js": "POST /ti-skill-check-scope delegates to computeScopeCheck; import added; guards and response shape unchanged; CRLF kept",
+  "src/tests/wo-2026-12-14-03.test.js": "NEW: 12 tests, driving the real function on a temporary volume",
+  "src/tests/always-load-census.test.js": "CHANGED: hash pin names 13.64.0 (renamed, same count)",
+  "scripts/verify-wo-2026-12-14-03-mutations.mjs": "NEW: 12 mutations",
+  "package.json": "13.64.0; script wo-2026-12-14-03:mutations",
+  "CHANGELOG-v13.64.0.md": "NEW",
+  "DELIVERY-v13.64.0.json": "NEW"
+ },
+ "full_suite": {
+  "runner": "node cc_suite.mjs <tree> <out.json> 2 (one process per test file), node v22.23.5",
+  "before": {
+   "artifact": "13.63.0 (this session's delivery)",
+   "files": 102,
+   "tests": 1726,
+   "pass": 1668,
+   "fail": 41,
+   "skipped": 17,
+   "cancelled": 0
+  },
+  "after": {
+   "artifact": "13.64.0",
+   "files": 103,
+   "tests": 1738,
+   "pass": 1680,
+   "fail": 41,
+   "skipped": 17,
+   "cancelled": 0
+  },
+  "net_new_failures": 0,
+  "executed_delta": "+12, all in src/tests/wo-2026-12-14-03.test.js; every other file identical in counts and failure names (always-load-census: same count, one test renamed 13.63.0 -> 13.64.0)",
+  "baseline_red_carried": 41
+ },
+ "mutation_runner": {
+  "this_order": "12/12 red, controls green"
+ },
+ "measured_on_uploaded_manifests": {
+  "artifact": "MANIFEST.json and MANIFEST_APPEND.json uploaded 2026-12-14 15:17, merged: 135 modules, 106 with scope terms",
+  "aml_query": "aml-ctf-legislation-au (0.32); 13.63.0's route named it \"11\" and found no file",
+  "reflection_query": "pipeline-real-mode (0.42)",
+  "recompile_question": "none"
+ },
+ "known_and_accepted": "A module the scope check adds reaches one turn's prompt, outside the compile's budget, and the gateway records it loaded (meta-derived-state-outlives-source form 2). Accepted at the ruling; rev 3's invalidate-and-rebuild replaces it.",
+ "queued_not_done": [
+  "layer1Score reads triggers.keywords/phrases/subjects only, so the 4 list-shaped entries in the uploaded MANIFEST.json earn no layer-1 score from their triggers; the scope check reads them. A divergence for rev 3's matcher unification, not changed here.",
+  "scripts/mutation-verifier.mjs passes the probe pattern to --test-name-pattern as a regex; a pattern with parentheses matched no test yet its control reported 1/1 pass (seen in the gateway's copy this round; the pattern was changed). Worth a guard that the control ran the named test."
+ ],
+ "line_endings": "skill-modular.js and server-http.js stay CRLF."
+}

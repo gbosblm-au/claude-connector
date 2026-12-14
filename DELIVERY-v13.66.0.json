@@ -1,0 +1,86 @@
+{
+ "version": "13.66.0",
+ "previous": "13.65.0",
+ "work_orders": [
+  "WORK-ORDER-2026-12-14-05 (the access level that travels with the call)"
+ ],
+ "instruction_quoted": "can you make the attached changes?",
+ "rulings": {
+  "O1": "Keep today's directions, stated",
+  "O2": "Report both figures first",
+  "O3": "Unavailable to the model, named in the log"
+ },
+ "r1": {
+  "skill_recompile access argument": "absent (verified: skillRecompileToolDefinition properties new_query, context_hint, person_name, current_modules)",
+  "gateway proxy attaches level": "no (verified: Gateway 2.435.0 callConnectorTool context { tenant_id, user_id })",
+  "both tools whitelisted": "yes (verified: Gateway 2.435.0 routes/ti-chat.js line 847)",
+  "B1 to B4 at 13.65.0": "all present (compileSkill lines 1318 to 1354; handleSkillLoadSpecialist has no filter)",
+  "F3": "held: R2 to R5 apply to both tools"
+ },
+ "deploy_order": "Deploy Gateway 2.436.0 with or before this connector. This connector refuses a proxied skill_recompile or skill_load_specialist call that carries no level, so with Gateway 2.435.0 in front, the model's calls to these two tools are refused (fail closed) until 2.436.0 is live. The compile path is unaffected (it always sent the level).",
+ "companion_release": "Gateway 2.436.0",
+ "changed_files": {
+  "src/tools/skill-modular.js": "the shared filter (moduleAccessDecision, filterModuleAccess, explicitLoadAccessLevel, MODULE_ACCESS_LEVELS, the two lists unchanged, UNLISTED_CATEGORY_DEFAULT, MODULE_ACCESS_DIRECTION); compileSkill calls it; access_filter and the summary's access block; both tools take and apply the level; CRLF kept",
+  "src/server-http.js": "dispatcher passes context to skill_load_specialist; CRLF kept",
+  "src/tests/wo-2026-12-14-05.test.js": "NEW: 22 tests",
+  "src/tests/wo-2026-12-14-05-search.test.js": "NEW: 5 tests",
+  "scripts/wo-2026-12-14-05-compile-caller-search.mjs": "NEW: R11 search",
+  "scripts/verify-wo-2026-12-14-05-mutations.mjs": "NEW: 19 mutations",
+  "docs/R11-COMPILE-CALLER-SEARCH-13.66.0.txt": "NEW: the search's output on this tree",
+  "docs/R11-COMPILE-CALLER-SEARCH-13.66.0.json": "NEW: the same, as JSON",
+  "src/tests/wo-2026-12-13-03.test.js": "CHANGED: the summary-key pin gains 'access' (same test)",
+  "src/tests/always-load-census.test.js": "CHANGED: hash pin names 13.66.0 (renamed, same count)",
+  "package.json": "13.66.0; script wo-2026-12-14-05:mutations",
+  "CHANGELOG-v13.66.0.md": "NEW",
+  "DELIVERY-v13.66.0.json": "NEW"
+ },
+ "c6": {
+  "artifact": "the MANIFEST.json and MANIFEST_APPEND.json uploaded 2026-12-14 (135 modules), stub module files sized by line_count_estimate, 12 queries x 3 levels; compiled text hashed for 6 queries x 3 levels",
+  "compiled_text": "byte-identical for all 18",
+  "modules_loaded_id_diff": {
+   "full": [],
+   "standard": [
+    "-meta-llm-environment in all 12"
+   ],
+   "restricted": [
+    "-meta-llm-environment in all 12"
+   ]
+  },
+  "why": "meta-llm-environment is registered in neither manifest and has no file; it reaches the compile as a co_load of meta-deepseek-counterpull and its own selection record says loaded: false. B1 (R6) now excludes a module with no resolved path at standard and restricted. C6's id diff is therefore not empty for those two levels; this is the whole of it."
+ },
+ "full_suite": {
+  "runner": "node cc_suite.mjs <tree> <out.json> 2 (one process per test file), node v22.23.5",
+  "before": {
+   "artifact": "13.65.0 (this session's delivery)",
+   "files": 104,
+   "tests": 1743,
+   "pass": 1685,
+   "fail": 41,
+   "skipped": 17,
+   "cancelled": 0
+  },
+  "after": {
+   "artifact": "13.66.0",
+   "files": 106,
+   "tests": 1770,
+   "pass": 1712,
+   "fail": 41,
+   "skipped": 17,
+   "cancelled": 0
+  },
+  "net_new_failures": 0,
+  "executed_delta": "+27, all in the two new files (22 + 5); every other file identical in counts and failure names (wo-2026-12-13-03: same 21 tests, the summary-key list gains 'access'; always-load-census: one test renamed 13.65.0 -> 13.66.0)",
+  "baseline_red_carried": 41
+ },
+ "mutation_runner": {
+  "this_order": "19/19 red, controls green",
+  "earlier_verifiers": "identical to 13.65.0's runs"
+ },
+ "r11_result": "docs/R11-COMPILE-CALLER-SEARCH-13.66.0.txt: 2 compileSkill calls (handleSkillCompile, handleSkillRecompile), both pass the level; both explicit loaders called with the context; 21 functions read a module file, 3 apply the access rule (compileSkill and the two loaders).",
+ "queued_not_done": [
+  "Whitelisted connector tools that read or change module files without an access level: skill_read, skill_audit, module_write, module_delete, module_restore (see Gateway 2.436.0's record).",
+  "The restricted allowlist's modules/frontier/ and modules/self-governance/ match no directory in the uploaded manifest (modules/frontiers-emotional/, modules/selfgov/: 14 modules hidden at restricted). P3: unchanged here.",
+  "modules_loaded lists ids that loaded no file (meta-llm-environment at full). Pre-existing; not changed."
+ ],
+ "line_endings": "skill-modular.js and server-http.js stay CRLF."
+}
