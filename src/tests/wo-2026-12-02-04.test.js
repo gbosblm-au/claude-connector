@@ -96,7 +96,10 @@ const FULL_13_59_0_CHANGED = {
  */
 const FULL_13_60_0_CHANGED = {
   'garden': [ [ 'garden', 'meta-trigger', 'meta-self-check' ], [], '98ac4d832f7cc96a', [ 'soil' ] ],
-  'soil compost': [ [ 'soil', 'compost', 'meta-trigger', 'ghost-module', 'meta-self-check' ], [], '857b617d88270eed', [ 'garden' ] ],
+  // CHANGED 13.67.0 (WO-2026-12-14-05 Amendment 1, Brian's ruling "Stop
+  // listing phantoms anywhere"): ghost-module, which nothing registers and
+  // which loads no text, is no longer listed; the compiled text is unchanged.
+  'soil compost': [ [ 'soil', 'compost', 'meta-trigger', 'meta-self-check' ], [], '857b617d88270eed', [ 'garden' ] ],
   'garden and cooking': [ [ 'garden', 'cooking', 'meta-trigger', 'meta-self-check' ], [], '7619ba64e9e0ed7e', [ 'soil' ] ],
 };
 const EXPECTED = { ...FULL_13_50_0, ...FULL_13_59_0_CHANGED, ...FULL_13_60_0_CHANGED };
@@ -182,7 +185,9 @@ describe( 'F1: the recompile delta comes from the merged manifest', () => {
 
   test( 'criterion 9: a selected id with no registered module file logs a warning instead of a silent skip', async () => {
     const { body, lines } = await recompile();
-    assert.ok( body.new_modules.includes( 'ghost-module' ), 'a learned linkage selects an id nothing registers' );
+    // CHANGED 13.67.0 (Amendment 1): the id is selected but no longer listed
+    // as loaded; the warning still names it.
+    assert.ok( ! body.new_modules.includes( 'ghost-module' ), 'a learned linkage selects an id nothing registers, and it is not listed' );
     assert.ok( lines.some( ( l ) => l.includes( 'skill_recompile: selected module ghost-module has no registered module file in the merged manifest; not loaded' ) ), lines.join( '' ) );
   } );
 } );

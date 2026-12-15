@@ -221,10 +221,12 @@ describe( 'scope: the compile files are the ones this release says they are', ()
   // module text. The compile is untouched. skill-occupancy.js is unchanged.
   // CHANGED (13.66.0, WORK-ORDER-2026-12-14-05): the access filter is one function (filterModuleAccess),
   // called by the compile and both explicit-load tools. skill-occupancy.js is unchanged.
-  test( 'skill-modular.js and skill-occupancy.js carry the 13.66.0 hashes', async () => {
+  // CHANGED (13.67.0, WO-2026-12-14-05 Amendment 1): the filter decides on the loader's resolved path; the
+  // loaded lists name only assembled modules; the restricted allowlist's frontier and selfgov prefixes.
+  test( 'skill-modular.js and skill-occupancy.js carry the 13.67.0 hashes', async () => {
     const { createHash } = await import( 'node:crypto' );
     const sha = ( rel ) => createHash( 'sha256' ).update( readFileSync( new URL( `../tools/${ rel }`, import.meta.url ) ) ).digest( 'hex' );
-    assert.equal( sha( 'skill-modular.js' ), '26dc969b5c75d618de6e6d3db11d419f88effdbff59e67fc88e63ef38f76904a' );
+    assert.equal( sha( 'skill-modular.js' ), '686619308bd4bab20e0b55241ba46235438da4a5266feca094d5efe81f697d4e' );
     assert.equal( sha( 'skill-occupancy.js' ), '7c8a82e15365094bca57bfef984e22a7129559c060e3f9c4b79e25cd1bc2f370' );
   } );
 } );

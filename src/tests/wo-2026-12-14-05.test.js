@@ -156,8 +156,9 @@ describe( 'C4: a proxied call with no level is refused', () => {
 
 describe( 'C5 and R7: the decision', () => {
   test( 'a module with no resolved path is hidden at restricted and standard, visible at full', () => {
-    assert.deepEqual( SM.moduleAccessDecision( 'ghost-unpathed', { id: 'ghost-unpathed' }, 'restricted' ), { visible: false, reason: 'no_path' } );
-    assert.deepEqual( SM.moduleAccessDecision( 'ghost-unpathed', { id: 'ghost-unpathed' }, 'standard' ), { visible: false, reason: 'no_path' } );
+    // CHANGED 13.67.0 (Amendment 1, A1-R2): the decision takes the loader's resolved path, not an entry.
+    assert.deepEqual( SM.moduleAccessDecision( 'ghost-unpathed', null, 'restricted' ), { visible: false, reason: 'no_path' } );
+    assert.deepEqual( SM.moduleAccessDecision( 'ghost-unpathed', '', 'standard' ), { visible: false, reason: 'no_path' } );
     assert.deepEqual( SM.moduleAccessDecision( 'ghost-unpathed', null, 'standard' ), { visible: false, reason: 'no_path' } );
     assert.equal( SM.moduleAccessDecision( 'ghost-unpathed', null, 'full' ).visible, true );
   } );
@@ -170,13 +171,13 @@ describe( 'C5 and R7: the decision', () => {
 
   test( 'an unlisted category follows the stated default', () => {
     assert.deepEqual( SM.UNLISTED_CATEGORY_DEFAULT, { standard: 'visible', restricted: 'hidden' } );
-    const aml = { path: 'modules/aml-ctf/aml-program.md' };
+    const aml = 'modules/aml-ctf/aml-program.md'; // CHANGED 13.67.0: a resolved path
     assert.deepEqual( SM.moduleAccessDecision( 'aml-program', aml, 'standard' ), { visible: true, reason: 'unlisted_default' } );
     assert.deepEqual( SM.moduleAccessDecision( 'aml-program', aml, 'restricted' ), { visible: false, reason: 'unlisted_default' } );
   } );
 
   test( 'an unknown level hides everything but the self-check', () => {
-    assert.equal( SM.moduleAccessDecision( 'phil-moral-luck', { path: 'modules/philosophy/x.md' }, 'admin' ).visible, false );
+    assert.equal( SM.moduleAccessDecision( 'phil-moral-luck', 'modules/philosophy/x.md', 'admin' ).visible, false );
     assert.equal( SM.moduleAccessDecision( 'meta-self-check', null, 'admin' ).visible, true );
   } );
 
@@ -194,16 +195,21 @@ describe( 'R4 and P3: one filter, lists unchanged', () => {
   const code = readFileSync( join( ROOT, 'src', 'tools', 'skill-modular.js' ), 'utf8' ).replace( /\r\n/g, '\n' )
     .split( '\n' ).filter( ( l ) => ! /^\s*\/\//.test( l ) ).join( '\n' );
 
+  // CHANGED 13.67.0 (Amendment 1, A2, Brian's ruling "Keep it and add selfgov"):
+  // 'modules/frontier/' corrected to 'modules/frontiers-emotional/', and
+  // 'modules/selfgov/' added beside 'modules/self-governance/'. Same name, so
+  // the 13.66.0 verifier's P3 probe still finds it.
   test( 'the category lists are the lists 13.65.0 carried', () => {
     assert.deepEqual( SM.STANDARD_BLOCKED_PREFIXES, [ 'modules/code-integrity/', 'modules/code-syntax/', 'modules/skill-creator/', 'modules/appforge/' ] );
-    assert.deepEqual( SM.RESTRICTED_ALLOWED_PREFIXES, [ 'modules/philosophy/', 'modules/alignment/', 'modules/self-governance/', 'modules/frontier/',
+    assert.deepEqual( SM.RESTRICTED_ALLOWED_PREFIXES, [ 'modules/philosophy/', 'modules/alignment/', 'modules/self-governance/', 'modules/selfgov/', 'modules/frontiers-emotional/',
       'modules/existential/', 'modules/voice/', 'modules/writing/', 'modules/reading/', 'modules/humour/', 'modules/meta/',
       'modules/anti-patterns/', 'modules/tutor/', 'modules/ifa-arc/' ] );
   } );
 
   test( 'compileSkill calls filterModuleAccess and carries no second list', () => {
     const fn = code.slice( code.indexOf( 'function compileSkill(' ), code.indexOf( 'export async function handleSkillCompile(' ) );
-    assert.match( fn, /const accessFilter = filterModuleAccess\(survivingIds, moduleMap, moduleAccessLevel\);/ );
+    // CHANGED 13.67.0 (A1-R2): the filter is given the assembly loop's resolution.
+    assert.match( fn, /const accessFilter = filterModuleAccess\(survivingIds, \(id\) => resolveModulePath\(id, \{ paths, manifest \}\)\.resolved_path, moduleAccessLevel\);/ );
     assert.doesNotMatch( fn, /_PREFIXES = \[/ );
     assert.equal( ( code.match( /modules\/code-syntax\//g ) || [] ).length, 1, 'one list in the file' );
   } );

@@ -52,8 +52,12 @@ const MUTATIONS = [
     edits: [ { file: SM, find: '  const keep = new Set();\n  const demoted = [];', replace: '  // Sort demotion candidates: put lower-scored ones first\n  const keep = new Set();\n  const demoted = [];' } ] },
   { claim: 'F1', name: 'the delta reads MANIFEST.json alone again', pattern: 'criterion 8',
     edits: [ { file: SM, find: '  const manifest  = loadMergedManifest(paths, readJsonFile).manifest;', replace: '  const manifest  = readJsonFile(paths.manifestFile, { modules: [] });' } ] },
+  // CHANGED 13.67.0 (WO-2026-12-14-05 Amendment 1): an id the compile could not load is no longer in
+  // modules_loaded, so it never reaches the delta loop's warning; the recompile names it from
+  // selected_without_file instead. "Silent again" removes both warnings.
   { claim: 'F1', name: 'the skip is silent again', pattern: 'criterion 9',
-    edits: [ { file: SM, find: "      log('warn', `skill_recompile: selected module ${id} has no registered module file in the merged manifest; not loaded`);\n", replace: '' } ] },
+    edits: [ { file: SM, find: "      log('warn', `skill_recompile: selected module ${id} has no registered module file in the merged manifest; not loaded`);\n", replace: '' },
+      { file: SM, find: "    log('warn', `skill_recompile: selected module ${missing.id} has no registered module file in the merged manifest; not loaded (${missing.reason})`);", replace: '    void missing;' } ] },
   { claim: 'F2', name: 'the destructuring of { score } from a number comes back', pattern: 'criterion 10',
     edits: [ { file: SM, find: '  for (const [modId, score] of Object.entries(candidates)) {\n    const module = moduleMap[modId];\n    if (!module) continue;\n\n    // Find tags', replace: '  for (const [modId, { score }] of Object.entries(candidates)) {\n    const module = moduleMap[modId];\n    if (!module) continue;\n\n    // Find tags' } ] },
 ];

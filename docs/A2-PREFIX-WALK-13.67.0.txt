@@ -1,0 +1,74 @@
+Run on: a volume built from the MANIFEST.json and MANIFEST_APPEND.json uploaded on 2026-12-14 (135 merged modules), with one stub file at each registered path.
+This is NOT a walk of the live Railway volume: here files on disk equal registrations by construction. Run the script there to walk the real disk.
+
+A2 prefix walk over <uploaded-manifests volume>/modules/ (135 files, 0 unreadable)
+
+Directories (module files on disk / modules registered):
+  modules/alignment/                    3 / 3
+  modules/aml-ctf/                      4 / 4
+  modules/anti-patterns/                3 / 3
+  modules/career-coach/                 4 / 4
+  modules/code-integrity/               1 / 1
+  modules/code-syntax/                 11 / 11
+  modules/erp/                          4 / 4
+  modules/existential/                  7 / 7
+  modules/frontiers-emotional/          8 / 8
+  modules/humour/                       6 / 6
+  modules/ifa-arc/                      6 / 6
+  modules/meta/                         8 / 8
+  modules/music-analysis/               2 / 2
+  modules/philosophy/                  17 / 17
+  modules/pipeline/                     2 / 2
+  modules/rapport/                      6 / 6
+  modules/reading/                      3 / 3
+  modules/recipe-scout/                 2 / 2
+  modules/ref/                          2 / 2
+  modules/reference/                    1 / 1
+  modules/self-governance/              5 / 5
+  modules/selfgov/                      6 / 6
+  modules/toolkit/                      6 / 6
+  modules/tutor/                       10 / 10
+  modules/voice/                        3 / 3
+  modules/writing/                      5 / 5
+
+Prefixes:
+  standard_blocked   modules/code-integrity/          matches
+  standard_blocked   modules/code-syntax/             matches
+  standard_blocked   modules/skill-creator/           no_match_absent_category
+  standard_blocked   modules/appforge/                no_match_absent_category
+  restricted_allowed modules/philosophy/              matches
+  restricted_allowed modules/alignment/               matches
+  restricted_allowed modules/self-governance/         matches
+  restricted_allowed modules/selfgov/                 matches
+  restricted_allowed modules/frontiers-emotional/     matches
+  restricted_allowed modules/existential/             matches
+  restricted_allowed modules/voice/                   matches
+  restricted_allowed modules/writing/                 matches
+  restricted_allowed modules/reading/                 matches
+  restricted_allowed modules/humour/                  matches
+  restricted_allowed modules/meta/                    matches
+  restricted_allowed modules/anti-patterns/           matches
+  restricted_allowed modules/tutor/                   matches
+  restricted_allowed modules/ifa-arc/                 matches
+  restricted_allowed_13_66_0_replaced modules/frontier/                no_match_misspelling_candidate (frontiers-emotional)
+
+Visible at restricted: 76 under 13.66.0's list, 90 under this one
+  alignment                3 -> 3
+  anti-patterns            3 -> 3
+  existential              7 -> 7
+  frontiers-emotional      0 -> 8  CHANGED
+  humour                   6 -> 6
+  ifa-arc                  6 -> 6
+  meta                     8 -> 8
+  philosophy               17 -> 17
+  reading                  3 -> 3
+  self-governance          5 -> 5
+  selfgov                  0 -> 6  CHANGED
+  tutor                    10 -> 10
+  voice                    3 -> 3
+  writing                  5 -> 5
+Newly visible: frontier-warm-positive, frontier-aesthetic, frontier-temporal, frontier-grief-loss, frontier-self-conscious, frontier-relational, frontier-epistemic, frontier-self-curiosity, selfgov-compliance-detection, selfgov-register-drift, selfgov-depth-calibration, selfgov-uncertainty-authenticity, selfgov-fatigue-detection, selfgov-self-calibration
+No longer visible: none
+Newly visible and blocked at standard (A2-R4): none
+
+resolve meta-llm-environment: {"id":"meta-llm-environment","resolved_path":null,"resolved_path_absolute":null,"resolved_by":"unregistered","file_exists":false}

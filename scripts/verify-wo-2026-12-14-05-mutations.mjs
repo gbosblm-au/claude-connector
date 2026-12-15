@@ -41,7 +41,8 @@ const MUTATIONS = [
   m( 'C2', 'the not-found answer lists every module', 'lists only modules the level can see', SM,
     '        available_modules: (manifest.modules || []).filter(visibleAt).map(m => m.id),', '        available_modules: (manifest.modules || []).map(m => m.id),' ),
   m( 'C3', 'the compile applies no filter', 'returns nothing under the blocked prefixes', SM,
-    '  const accessFilter = filterModuleAccess(survivingIds, moduleMap, moduleAccessLevel);', '  const accessFilter = { kept: survivingIds, removed: [] };' ),
+    // CHANGED 13.67.0 (Amendment 1, A1-R2): the filter is given the loader's resolution.
+    '  const accessFilter = filterModuleAccess(survivingIds, (id) => resolveModulePath(id, { paths, manifest }).resolved_path, moduleAccessLevel);', '  const accessFilter = { kept: survivingIds, removed: [] };' ),
   m( 'C4', 'a proxied call with no level defaults', 'skill_load_specialist', SM,
     "  if (proxied && (raw === undefined || raw === null || raw === '')) {", '  if (false) {' ),
   m( 'P4', 'the model\'s level wins on the proxied path', 'a level in the arguments is the model', SM,

@@ -252,16 +252,18 @@ export async function runAlwaysLoadCheck( { paths, compile } ) {
   const res = await compile( { query: NO_SPECIALIST_QUERY, session_id: 'always-load-reconcile', module_access_level: 'full' } );
   const body = JSON.parse( res.content[ 0 ].text );
   if ( res.isError || ! Array.isArray( body.modules_loaded ) ) throw new Error( `the probe compile failed: ${ body.error || 'no modules_loaded' }` );
-  // modules_loaded names every module the compile selected, including one whose file it then
-  // could not find and skipped. What was assembled is what counts: the occupancy's module parts,
-  // plus the self-check, which the compile appends when its file exists and does not measure.
+  // What was assembled is what counts: the occupancy's module parts, plus the self-check, which
+  // the compile appends when its file exists and does not measure. v13.67.0 (WO-2026-12-14-05
+  // Amendment 1): modules_loaded names only assembled modules; what the compile selected and
+  // could not assemble is reported in selected_without_file, and is read from there below.
   const reported = body.modules_loaded.map( String );
   const parts = new Set( ( ( body.occupancy && body.occupancy.modules ) || [] ).filter( ( m ) => m && 'module' === m.role ).map( ( m ) => String( m.id ) ) );
   const selfCheck = resolveModulePath( 'meta-self-check', { paths, manifest: surfaces.merged } ).resolved_path_absolute;
   const loaded = reported.filter( ( id ) => parts.has( id ) || ( 'meta-self-check' === id && !! selfCheck && existsSync( selfCheck ) ) );
   const reconciliation = reconcileAlwaysLoad( { declared: surfaces.declared, registered: surfaces.registered, loaded,
     frontmatter: surfaces.frontmatter, meta_always_load: surfaces.meta_always_load } );
-  const notAssembled = reported.filter( ( id ) => ! loaded.includes( id ) );
+  const notAssembled = [ ...new Set( [ ...reported.filter( ( id ) => ! loaded.includes( id ) ),
+    ...( Array.isArray( body.selected_without_file ) ? body.selected_without_file.map( ( x ) => String( x && x.id ) ) : [] ) ] ) ];
   if ( notAssembled.length ) {
     reconciliation.ok = false;
     reconciliation.problems.push( `selected by the compile but not assembled (no file at the resolved path): ${ notAssembled.sort().join( ', ' ) }` );

@@ -30,9 +30,14 @@ const MUTATIONS = [
   { claim: 'A4', name: 'the comparison is one-directional: loaded-but-not-registered passes', pattern: 'loaded but not registered fails',
     edits: [ { file: AL, find: "  report( minus( L, R ), 'loaded but not registered' );\n", replace: '' },
       { file: AL, find: "  report( minus( L, D ), 'loaded but not declared' );\n", replace: '' } ] },
+  // CHANGED 13.67.0 (WO-2026-12-14-05 Amendment 1): modules_loaded now names only assembled
+  // modules and a skipped file is reported in selected_without_file, so trusting the reported list
+  // alone is no longer the fault. The fault is trusting it AND ignoring that report; both are mutated.
   { claim: 'A4', name: 'loaded is taken from modules_loaded as reported, so a skipped file looks loaded', pattern: 'registered but not loaded fails',
     edits: [ { file: AL, find: "  const loaded = reported.filter( ( id ) => parts.has( id ) || ( 'meta-self-check' === id && !! selfCheck && existsSync( selfCheck ) ) );",
-      replace: '  const loaded = reported; void parts; void selfCheck;' } ] },
+      replace: '  const loaded = reported; void parts; void selfCheck;' },
+      { file: AL, find: "    ...( Array.isArray( body.selected_without_file ) ? body.selected_without_file.map( ( x ) => String( x && x.id ) ) : [] ) ] ) ];",
+        replace: '    ] ) ];' } ] },
   { claim: 'A3', name: 'frontmatter disagreements are not checked', pattern: 'a frontmatter disagreement with no record',
     edits: [ { file: AL, find: '    if ( null === f.frontmatter_always_load || f.frontmatter_always_load === f.registered_always_load ) continue;',
       replace: '    continue;' } ] },

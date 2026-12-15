@@ -1,0 +1,430 @@
+{
+  "directories": [
+    {
+      "directory": "modules/alignment/",
+      "module_files_on_disk": 3,
+      "modules_registered": 3
+    },
+    {
+      "directory": "modules/aml-ctf/",
+      "module_files_on_disk": 4,
+      "modules_registered": 4
+    },
+    {
+      "directory": "modules/anti-patterns/",
+      "module_files_on_disk": 3,
+      "modules_registered": 3
+    },
+    {
+      "directory": "modules/career-coach/",
+      "module_files_on_disk": 4,
+      "modules_registered": 4
+    },
+    {
+      "directory": "modules/code-integrity/",
+      "module_files_on_disk": 1,
+      "modules_registered": 1
+    },
+    {
+      "directory": "modules/code-syntax/",
+      "module_files_on_disk": 11,
+      "modules_registered": 11
+    },
+    {
+      "directory": "modules/erp/",
+      "module_files_on_disk": 4,
+      "modules_registered": 4
+    },
+    {
+      "directory": "modules/existential/",
+      "module_files_on_disk": 7,
+      "modules_registered": 7
+    },
+    {
+      "directory": "modules/frontiers-emotional/",
+      "module_files_on_disk": 8,
+      "modules_registered": 8
+    },
+    {
+      "directory": "modules/humour/",
+      "module_files_on_disk": 6,
+      "modules_registered": 6
+    },
+    {
+      "directory": "modules/ifa-arc/",
+      "module_files_on_disk": 6,
+      "modules_registered": 6
+    },
+    {
+      "directory": "modules/meta/",
+      "module_files_on_disk": 8,
+      "modules_registered": 8
+    },
+    {
+      "directory": "modules/music-analysis/",
+      "module_files_on_disk": 2,
+      "modules_registered": 2
+    },
+    {
+      "directory": "modules/philosophy/",
+      "module_files_on_disk": 17,
+      "modules_registered": 17
+    },
+    {
+      "directory": "modules/pipeline/",
+      "module_files_on_disk": 2,
+      "modules_registered": 2
+    },
+    {
+      "directory": "modules/rapport/",
+      "module_files_on_disk": 6,
+      "modules_registered": 6
+    },
+    {
+      "directory": "modules/reading/",
+      "module_files_on_disk": 3,
+      "modules_registered": 3
+    },
+    {
+      "directory": "modules/recipe-scout/",
+      "module_files_on_disk": 2,
+      "modules_registered": 2
+    },
+    {
+      "directory": "modules/ref/",
+      "module_files_on_disk": 2,
+      "modules_registered": 2
+    },
+    {
+      "directory": "modules/reference/",
+      "module_files_on_disk": 1,
+      "modules_registered": 1
+    },
+    {
+      "directory": "modules/self-governance/",
+      "module_files_on_disk": 5,
+      "modules_registered": 5
+    },
+    {
+      "directory": "modules/selfgov/",
+      "module_files_on_disk": 6,
+      "modules_registered": 6
+    },
+    {
+      "directory": "modules/toolkit/",
+      "module_files_on_disk": 6,
+      "modules_registered": 6
+    },
+    {
+      "directory": "modules/tutor/",
+      "module_files_on_disk": 10,
+      "modules_registered": 10
+    },
+    {
+      "directory": "modules/voice/",
+      "module_files_on_disk": 3,
+      "modules_registered": 3
+    },
+    {
+      "directory": "modules/writing/",
+      "module_files_on_disk": 5,
+      "modules_registered": 5
+    }
+  ],
+  "prefixes": [
+    {
+      "list": "standard_blocked",
+      "prefix": "modules/code-integrity/",
+      "module_files_on_disk": 1,
+      "modules_registered": 1,
+      "verdict": "matches",
+      "near_directories": []
+    },
+    {
+      "list": "standard_blocked",
+      "prefix": "modules/code-syntax/",
+      "module_files_on_disk": 11,
+      "modules_registered": 11,
+      "verdict": "matches",
+      "near_directories": []
+    },
+    {
+      "list": "standard_blocked",
+      "prefix": "modules/skill-creator/",
+      "module_files_on_disk": 0,
+      "modules_registered": 0,
+      "verdict": "no_match_absent_category",
+      "near_directories": []
+    },
+    {
+      "list": "standard_blocked",
+      "prefix": "modules/appforge/",
+      "module_files_on_disk": 0,
+      "modules_registered": 0,
+      "verdict": "no_match_absent_category",
+      "near_directories": []
+    },
+    {
+      "list": "restricted_allowed",
+      "prefix": "modules/philosophy/",
+      "module_files_on_disk": 17,
+      "modules_registered": 17,
+      "verdict": "matches",
+      "near_directories": []
+    },
+    {
+      "list": "restricted_allowed",
+      "prefix": "modules/alignment/",
+      "module_files_on_disk": 3,
+      "modules_registered": 3,
+      "verdict": "matches",
+      "near_directories": []
+    },
+    {
+      "list": "restricted_allowed",
+      "prefix": "modules/self-governance/",
+      "module_files_on_disk": 5,
+      "modules_registered": 5,
+      "verdict": "matches",
+      "near_directories": []
+    },
+    {
+      "list": "restricted_allowed",
+      "prefix": "modules/selfgov/",
+      "module_files_on_disk": 6,
+      "modules_registered": 6,
+      "verdict": "matches",
+      "near_directories": []
+    },
+    {
+      "list": "restricted_allowed",
+      "prefix": "modules/frontiers-emotional/",
+      "module_files_on_disk": 8,
+      "modules_registered": 8,
+      "verdict": "matches",
+      "near_directories": []
+    },
+    {
+      "list": "restricted_allowed",
+      "prefix": "modules/existential/",
+      "module_files_on_disk": 7,
+      "modules_registered": 7,
+      "verdict": "matches",
+      "near_directories": []
+    },
+    {
+      "list": "restricted_allowed",
+      "prefix": "modules/voice/",
+      "module_files_on_disk": 3,
+      "modules_registered": 3,
+      "verdict": "matches",
+      "near_directories": []
+    },
+    {
+      "list": "restricted_allowed",
+      "prefix": "modules/writing/",
+      "module_files_on_disk": 5,
+      "modules_registered": 5,
+      "verdict": "matches",
+      "near_directories": []
+    },
+    {
+      "list": "restricted_allowed",
+      "prefix": "modules/reading/",
+      "module_files_on_disk": 3,
+      "modules_registered": 3,
+      "verdict": "matches",
+      "near_directories": []
+    },
+    {
+      "list": "restricted_allowed",
+      "prefix": "modules/humour/",
+      "module_files_on_disk": 6,
+      "modules_registered": 6,
+      "verdict": "matches",
+      "near_directories": []
+    },
+    {
+      "list": "restricted_allowed",
+      "prefix": "modules/meta/",
+      "module_files_on_disk": 8,
+      "modules_registered": 8,
+      "verdict": "matches",
+      "near_directories": []
+    },
+    {
+      "list": "restricted_allowed",
+      "prefix": "modules/anti-patterns/",
+      "module_files_on_disk": 3,
+      "modules_registered": 3,
+      "verdict": "matches",
+      "near_directories": []
+    },
+    {
+      "list": "restricted_allowed",
+      "prefix": "modules/tutor/",
+      "module_files_on_disk": 10,
+      "modules_registered": 10,
+      "verdict": "matches",
+      "near_directories": []
+    },
+    {
+      "list": "restricted_allowed",
+      "prefix": "modules/ifa-arc/",
+      "module_files_on_disk": 6,
+      "modules_registered": 6,
+      "verdict": "matches",
+      "near_directories": []
+    },
+    {
+      "list": "restricted_allowed_13_66_0_replaced",
+      "prefix": "modules/frontier/",
+      "module_files_on_disk": 0,
+      "modules_registered": 0,
+      "verdict": "no_match_misspelling_candidate",
+      "near_directories": [
+        "frontiers-emotional"
+      ]
+    }
+  ],
+  "restricted_visible": {
+    "before_13_66_0": {
+      "total": 76,
+      "by_category": {
+        "voice": 3,
+        "philosophy": 17,
+        "humour": 6,
+        "existential": 7,
+        "self-governance": 5,
+        "writing": 5,
+        "reading": 3,
+        "alignment": 3,
+        "anti-patterns": 3,
+        "meta": 8,
+        "tutor": 10,
+        "ifa-arc": 6
+      }
+    },
+    "after_13_67_0": {
+      "total": 90,
+      "by_category": {
+        "voice": 3,
+        "philosophy": 17,
+        "humour": 6,
+        "existential": 7,
+        "self-governance": 5,
+        "writing": 5,
+        "reading": 3,
+        "alignment": 3,
+        "anti-patterns": 3,
+        "frontiers-emotional": 8,
+        "meta": 8,
+        "tutor": 10,
+        "ifa-arc": 6,
+        "selfgov": 6
+      }
+    },
+    "newly_visible": [
+      {
+        "id": "frontier-warm-positive",
+        "category": "frontiers-emotional",
+        "blocked_at_standard": false,
+        "standard_reason": "unlisted_default"
+      },
+      {
+        "id": "frontier-aesthetic",
+        "category": "frontiers-emotional",
+        "blocked_at_standard": false,
+        "standard_reason": "unlisted_default"
+      },
+      {
+        "id": "frontier-temporal",
+        "category": "frontiers-emotional",
+        "blocked_at_standard": false,
+        "standard_reason": "unlisted_default"
+      },
+      {
+        "id": "frontier-grief-loss",
+        "category": "frontiers-emotional",
+        "blocked_at_standard": false,
+        "standard_reason": "unlisted_default"
+      },
+      {
+        "id": "frontier-self-conscious",
+        "category": "frontiers-emotional",
+        "blocked_at_standard": false,
+        "standard_reason": "unlisted_default"
+      },
+      {
+        "id": "frontier-relational",
+        "category": "frontiers-emotional",
+        "blocked_at_standard": false,
+        "standard_reason": "unlisted_default"
+      },
+      {
+        "id": "frontier-epistemic",
+        "category": "frontiers-emotional",
+        "blocked_at_standard": false,
+        "standard_reason": "unlisted_default"
+      },
+      {
+        "id": "frontier-self-curiosity",
+        "category": "frontiers-emotional",
+        "blocked_at_standard": false,
+        "standard_reason": "unlisted_default"
+      },
+      {
+        "id": "selfgov-compliance-detection",
+        "category": "selfgov",
+        "blocked_at_standard": false,
+        "standard_reason": "unlisted_default"
+      },
+      {
+        "id": "selfgov-register-drift",
+        "category": "selfgov",
+        "blocked_at_standard": false,
+        "standard_reason": "unlisted_default"
+      },
+      {
+        "id": "selfgov-depth-calibration",
+        "category": "selfgov",
+        "blocked_at_standard": false,
+        "standard_reason": "unlisted_default"
+      },
+      {
+        "id": "selfgov-uncertainty-authenticity",
+        "category": "selfgov",
+        "blocked_at_standard": false,
+        "standard_reason": "unlisted_default"
+      },
+      {
+        "id": "selfgov-fatigue-detection",
+        "category": "selfgov",
+        "blocked_at_standard": false,
+        "standard_reason": "unlisted_default"
+      },
+      {
+        "id": "selfgov-self-calibration",
+        "category": "selfgov",
+        "blocked_at_standard": false,
+        "standard_reason": "unlisted_default"
+      }
+    ],
+    "no_longer_visible": [],
+    "newly_visible_blocked_at_standard": []
+  },
+  "scan": {
+    "files": 135,
+    "truncated": false,
+    "unreadable": 0
+  },
+  "resolved": [
+    {
+      "id": "meta-llm-environment",
+      "resolved_path": null,
+      "resolved_path_absolute": null,
+      "resolved_by": "unregistered",
+      "file_exists": false
+    }
+  ]
+}

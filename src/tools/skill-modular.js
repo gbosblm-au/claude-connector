@@ -1129,12 +1129,19 @@ export const STANDARD_BLOCKED_PREFIXES = Object.freeze([
   'modules/appforge/',
 ]);
 
-/** The only categories visible at restricted (unchanged from before 13.66.0). */
+/** The only categories visible at restricted (13.67.0, A2: frontier corrected, selfgov added). */
 export const RESTRICTED_ALLOWED_PREFIXES = Object.freeze([
   'modules/philosophy/',
   'modules/alignment/',
   'modules/self-governance/',
-  'modules/frontier/',
+  // v13.67.0 (WO-2026-12-14-05 Amendment 1, A2, Brian's ruling "Keep it and
+  // add selfgov"): 'modules/frontier/' matched no directory and is corrected
+  // to 'modules/frontiers-emotional/', where its modules are registered.
+  // 'modules/self-governance/' is a real directory (5 modules) and stays;
+  // 'modules/selfgov/' is a second self-governance directory (6 modules,
+  // MANIFEST_APPEND.json), added beside it.
+  'modules/selfgov/',
+  'modules/frontiers-emotional/',
   'modules/existential/',
   'modules/voice/',
   'modules/writing/',
@@ -1157,17 +1164,26 @@ export const MODULE_ACCESS_DIRECTION =
 /**
  * Whether a module is visible at an access level, and why.
  *
+ * v13.67.0 (WO-2026-12-14-05 Amendment 1, A1-R2): decided from the path the
+ * caller's loader resolves for the module, passed in, rather than from a
+ * manifest entry: compileSkill passes resolveModulePath's resolved_path (the
+ * file it assembles), skill_load_specialist the path of the entry it loads.
+ * The filter and the loader therefore answer the same question by
+ * construction. A path-less fragment registration whose file exists has its
+ * path inferred when the manifest is merged (inferModulePath), so it resolves
+ * and is classified by that path.
+ *
  * @param {string} id
- * @param {object|null|undefined} entry  The manifest entry whose file would be loaded.
+ * @param {string|null|undefined} resolvedPath  The avaDir-relative path the loader would read, or null.
  * @param {string} level
  * @returns {{ visible: boolean, reason: string }}  reason is one of: full, self_check,
  *   unknown_level, no_path, blocked_prefix, unlisted_default, allowed_prefix.
  */
-export function moduleAccessDecision(id, entry, level) {
+export function moduleAccessDecision(id, resolvedPath, level) {
   if (level === 'full') return { visible: true, reason: 'full' };
   if (id === SELF_CHECK_ID) return { visible: true, reason: 'self_check' };
   if (level !== 'standard' && level !== 'restricted') return { visible: false, reason: 'unknown_level' };
-  const path = entry && typeof entry.path === 'string' ? entry.path.trim().toLowerCase() : '';
+  const path = typeof resolvedPath === 'string' ? resolvedPath.trim().toLowerCase() : '';
   if (!path) return { visible: false, reason: 'no_path' };
   if (level === 'standard') {
     if (STANDARD_BLOCKED_PREFIXES.some((prefix) => path.startsWith(prefix))) return { visible: false, reason: 'blocked_prefix' };
@@ -1181,15 +1197,16 @@ export function moduleAccessDecision(id, entry, level) {
  * Apply the access rule to a list of module ids, keeping their order.
  *
  * @param {string[]} ids
- * @param {Object<string, object>} moduleMap  id -> manifest entry (the compile's map).
+ * @param {(id: string) => (string|null)} resolvePath  The loader's resolution
+ *   (v13.67.0, A1-R2; it was the compile's moduleMap until 13.66.0).
  * @param {string} level
  * @returns {{ kept: string[], removed: Array<{ id: string, reason: string }> }}
  */
-export function filterModuleAccess(ids, moduleMap, level) {
+export function filterModuleAccess(ids, resolvePath, level) {
   const kept = [];
   const removed = [];
   for (const id of ids || []) {
-    const decision = moduleAccessDecision(id, moduleMap ? moduleMap[id] : null, level);
+    const decision = moduleAccessDecision(id, typeof resolvePath === 'function' ? resolvePath(id) : null, level);
     if (decision.visible) kept.push(id);
     else removed.push({ id, reason: decision.reason });
   }
@@ -1443,7 +1460,9 @@ function compileSkill(query, contextHint, paths, personPrior = null, moduleAcces
   // figures first), so the budget charged modules this filter then removes;
   // access_filter below and the summary's `access` block report the two.
   // -----------------------------------------------------------------------
-  const accessFilter = filterModuleAccess(survivingIds, moduleMap, moduleAccessLevel);
+  // v13.67.0 (Amendment 1, A1-R2): decided on the path the assembly loop
+  // below resolves for each id, resolveModulePath's compile form.
+  const accessFilter = filterModuleAccess(survivingIds, (id) => resolveModulePath(id, { paths, manifest }).resolved_path, moduleAccessLevel);
   if (moduleAccessLevel !== 'full') {
     survivingIds = accessFilter.kept;
     log('info', `skill-modular: module access filter (${moduleAccessLevel}): ${survivingIds.length} modules after filter`);
@@ -1524,6 +1543,21 @@ function compileSkill(query, contextHint, paths, personPrior = null, moduleAcces
   };
   const survivingSet = new Set(survivingIds);
   const assembledSet = new Set(assembly.filter((p) => p.role === 'module').map((p) => p.id));
+  // v13.67.0 (WO-2026-12-14-05 Amendment 1, Brian's ruling "Stop listing
+  // phantoms anywhere"): the loaded lists name only modules whose file was
+  // assembled, at every level. Until 13.66.0 they named every selected id,
+  // including one with no registration (skipped above without a record), no
+  // resolvable path, or no file, which loaded nothing. Those are now reported
+  // in selected_without_file, with the reason. Selection is unchanged.
+  const loadedIds = orderedIds.filter((id) => assembledSet.has(id));
+  const loadedList = [...loadedIds, ...(selfCheckPart ? [SELF_CHECK_ID] : [])];
+  const withoutFileReason = (id) => {
+    if (!moduleMap[id]) return 'unregistered';
+    return resolveModulePath(id, { paths, manifest }).resolved_path ? 'file_missing' : 'no_path';
+  };
+  const selectedWithoutFile = [...orderedIds, SELF_CHECK_ID]
+    .filter((id) => (id === SELF_CHECK_ID ? !selfCheckPart : !assembledSet.has(id)))
+    .map((id) => ({ id, reason: withoutFileReason(id) }));
 
   // v13.56.0 (WORK-ORDER-2026-12-12-06 R7; v13.59.0 on tokens): the protected
   // set and what it costs. layer5Budget never demotes it, so when it alone
@@ -1602,17 +1636,19 @@ function compileSkill(query, contextHint, paths, personPrior = null, moduleAcces
 
   return {
     compiled,
-    modules_loaded:          [...orderedIds, SELF_CHECK_ID],
+    modules_loaded:          loadedList,
+    // v13.67.0 (Amendment 1): selected, but no file was assembled.
+    selected_without_file:   selectedWithoutFile,
     conditions_detected:     conditions,
     // v13.60.0 (R4): each condition with the span that fired it.
     condition_evidence:      conditionEvidence,
     line_count:              countLines(compiled),
-    specialist_count:        orderedIds.length,
+    specialist_count:        loadedIds.length,
     person_prior_modules:    priorLoaded,
     person_prior_overridden: priorOverride || false,
     // v13.39.0 (H-7, H-8): additive, observation-only fields.
     assembly,
-    selection:               [...orderedIds, SELF_CHECK_ID].map(id => ({ id, tier: tierOf(id) })),
+    selection:               loadedList.map(id => ({ id, tier: tierOf(id) })),
     always_load:             alwaysLoadIds.filter(id => survivingSet.has(id)),
     demoted_by_budget:       allCandidates.filter(id => demotedSet.has(id)),
     demotions:               budget.demoted,
@@ -1833,6 +1869,9 @@ export function compileReportLines(result, occupancy, prior, path = 'compile') {
     // these are the budget's estimate for everything it admitted, the part of
     // that estimate spent on modules the filter then removed, and the rest.
     // tokens.charged above is measured at assembly, after the filter.
+    // v13.67.0 (Amendment 1): ids the compile selected and could not load,
+    // which the loaded lists no longer name.
+    selected_without_file: result.selected_without_file || [],
     access: result.access_filter ? {
       level: result.access_filter.level,
       budget_charged_before_filter_tokens: result.access_filter.budget_charged_tokens,
@@ -2114,6 +2153,8 @@ export async function handleSkillCompile(args, context = null) {
           session_id: sessionId,
           conditions_detected:     result.conditions_detected,
           modules_loaded:          result.modules_loaded,
+          // v13.67.0 (WO-2026-12-14-05 Amendment 1): selected, not assembled.
+          selected_without_file:   result.selected_without_file,
           specialist_count:        result.specialist_count,
           line_count:              result.line_count,
           person_prior_modules:    result.person_prior_modules   || [],
@@ -2183,7 +2224,9 @@ export async function handleSkillLoadSpecialist(args, context = null) {
   // the level excludes gets exactly the not-found answer, and the list of
   // available modules holds only those the level can see, so the answer does
   // not reveal the tree. The connector log names the module and the level.
-  const visibleAt = (m) => m && typeof m.id === 'string' && moduleAccessDecision(m.id, m, accessLevel).visible;
+  // v13.67.0 (Amendment 1, A1-R2): decided on the path this tool loads,
+  // paths.avaDir + module.path of the entry it finds.
+  const visibleAt = (m) => m && typeof m.id === 'string' && moduleAccessDecision(m.id, m.path || null, accessLevel).visible;
   const notFound = () => ({
     content: [{
       type: 'text',
@@ -2197,7 +2240,7 @@ export async function handleSkillLoadSpecialist(args, context = null) {
 
   if (!module) return notFound();
 
-  const decision = moduleAccessDecision(module.id, module, accessLevel);
+  const decision = moduleAccessDecision(module.id, module.path || null, accessLevel);
   if (!decision.visible) {
     log('warn', `skill_load_specialist: withheld ${moduleId} at access level ${accessLevel} (${decision.reason}); answered as not found`);
     return notFound();
@@ -2580,6 +2623,13 @@ export async function handleSkillRecompile(args, context = null) {
   // Compute delta: modules selected by dispatcher that are NOT already loaded
   const currentSet = new Set(currentModules);
   const newModules = result.modules_loaded.filter(id => !currentSet.has(id));
+  // v13.67.0 (WO-2026-12-14-05 Amendment 1): modules_loaded names only
+  // assembled modules, so an id the compile selected and could not load is
+  // not in newModules; it is named here instead of being skipped silently.
+  for (const missing of result.selected_without_file || []) {
+    if (currentSet.has(missing.id)) continue;
+    log('warn', `skill_recompile: selected module ${missing.id} has no registered module file in the merged manifest; not loaded (${missing.reason})`);
+  }
 
   // v13.39.0 (H-8): the recompile's selection is recorded like a compile's:
   // the dispatcher's full selection for the new query in `modules`, and the

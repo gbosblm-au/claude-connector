@@ -1,0 +1,156 @@
+{
+ "version": "13.67.0",
+ "previous": "13.66.0",
+ "work_orders": [
+  "WO-2026-12-14-05 Amendment 1 (the filter that asks a different question)"
+ ],
+ "instruction_quoted": "please apply the attached amendment",
+ "rulings": {
+  "loaded_lists": "Brian, 2026-12-15: \"Stop listing phantoms anywhere\" (modules_loaded names only ids whose file was assembled, at every level; accepted that full's list changes, against A1-R4)",
+  "A2_self_governance": "Brian, 2026-12-15: \"Keep it and add selfgov\" (frontier corrected; selfgov added beside self-governance)"
+ },
+ "premises_corrected": [
+  "Part A: the compile does not infer a path the filter misses. inferModulePath runs in mergeFragmentsIntoManifest (fragment entries only) and writes the path into the merged entry both read; resolveModulePath's compile form returns entry.path of the last merged entry. Probed on 13.65.0, 13.66.0 and 13.67.0.",
+  "Part B: modules/self-governance/ is a real directory (5 registered modules); only modules/frontier/ matched nothing. The 13.66.0 delivery said both matched nothing; that was wrong.",
+  "A1-R1: the 13.66.0 delivery stated 'has no file' and 'loaded: false' for meta-llm-environment as facts about the module; they described the probe volume built from the uploaded manifests."
+ ],
+ "a1_r1": {
+  "uploaded_manifests": {
+   "resolved_path": null,
+   "resolved_path_absolute": null,
+   "resolved_by": "unregistered",
+   "existence_check": "nothing to check: no path"
+  },
+  "live_volume": "not readable here; run: node scripts/wo-2026-12-14-05-a2-prefix-walk.mjs --resolve meta-llm-environment"
+ },
+ "deploy_order": "Unchanged: Gateway 2.436.0 (or later) in front of this connector, never this connector behind an older gateway. The gateway is unchanged by this amendment.",
+ "companion_release": "Gateway 2.436.0 (unchanged)",
+ "changed_files": {
+  "src/tools/skill-modular.js": "A1-R2 (the filter takes the loader's resolution); loaded lists name only assembled modules, selected_without_file reported (result, response, summary), recompile logs it; A2 list changes; CRLF kept",
+  "src/tools/always-load-census.js": "reads selected_without_file; CRLF kept",
+  "scripts/wo-2026-12-14-05-a2-prefix-walk.mjs": "NEW: A2-R1 to A2-R4 walk, --resolve for A1-R1",
+  "docs/A2-PREFIX-WALK-13.67.0.txt": "NEW: the walk on the uploaded manifests",
+  "docs/A2-PREFIX-WALK-13.67.0.json": "NEW: the same, as JSON",
+  "src/tests/wo-2026-12-14-05-a1.test.js": "NEW: 11 tests",
+  "scripts/verify-wo-2026-12-14-05-a1-mutations.mjs": "NEW: 18 mutations",
+  "src/tests/wo-2026-12-14-05.test.js": "CHANGED: decision takes a path; restricted list; filter call (same 22 tests)",
+  "src/tests/wo-2026-12-02-04.test.js": "CHANGED: soil compost full list without ghost-module; criterion 9 not listed but logged (same 8 tests)",
+  "src/tests/wo-2026-12-13-03.test.js": "CHANGED: summary-key pin gains selected_without_file",
+  "src/tests/always-load-census.test.js": "CHANGED: hash pin names 13.67.0",
+  "scripts/verify-wo-2026-12-14-05-mutations.mjs": "CHANGED: one target line (the filter call)",
+  "scripts/verify-wo-2026-12-02-03-mutations.mjs": "CHANGED: A4 re-targeted to the whole guard (red again)",
+  "scripts/verify-wo-2026-12-02-04-mutations.mjs": "CHANGED: F1 re-targeted to both warnings (red again)",
+  "package.json": "13.67.0; script wo-2026-12-14-05-a1:mutations",
+  "CHANGELOG-v13.67.0.md": "NEW",
+  "DELIVERY-v13.67.0.json": "NEW"
+ },
+ "c6_both_comparisons": {
+  "artifact": "the MANIFEST.json and MANIFEST_APPEND.json uploaded 2026-12-14 (135 merged modules), stub files at registered paths, 14 queries per level",
+  "against_13_66_0": {
+   "full": {
+    "text_differs": 0,
+    "ids_differ": 14,
+    "removed": [
+     "meta-llm-environment"
+    ],
+    "added_count": 0
+   },
+   "standard": {
+    "text_differs": 0,
+    "ids_differ": 0,
+    "removed": [],
+    "added_count": 0
+   },
+   "restricted": {
+    "text_differs": 14,
+    "ids_differ": 14,
+    "removed": [],
+    "added_count": 9
+   }
+  },
+  "against_13_65_0": {
+   "full": {
+    "text_differs": 0,
+    "ids_differ": 14,
+    "removed": [
+     "meta-llm-environment"
+    ],
+    "added_count": 0
+   },
+   "standard": {
+    "text_differs": 0,
+    "ids_differ": 14,
+    "removed": [
+     "meta-llm-environment"
+    ],
+    "added_count": 0
+   },
+   "restricted": {
+    "text_differs": 14,
+    "ids_differ": 14,
+    "removed": [
+     "meta-llm-environment"
+    ],
+    "added_count": 9
+   }
+  },
+  "restricted_added_are": "frontier-* and selfgov-* modules only (A2)",
+  "selected_without_file_at_13_67_0": [
+   "meta-llm-environment (unregistered)"
+  ]
+ },
+ "a2": {
+  "artifact": "docs/A2-PREFIX-WALK-13.67.0.txt (a volume built from the uploaded registrations; not the live disk)",
+  "prefix_verdicts": {
+   "modules/frontier/ (replaced)": "misspelling of frontiers-emotional",
+   "modules/skill-creator/": "absent category (kept)",
+   "modules/appforge/": "absent category (kept)",
+   "all others": "match"
+  },
+  "restricted_visible": {
+   "before_13_66_0": 76,
+   "after_13_67_0": 90,
+   "changed": {
+    "frontiers-emotional": "0 -> 8",
+    "selfgov": "0 -> 6"
+   },
+   "no_longer_visible": []
+  },
+  "newly_visible_blocked_at_standard": []
+ },
+ "full_suite": {
+  "runner": "node cc_suite.mjs <tree> <out.json> 2 (one process per test file), node v22.23.5",
+  "before": {
+   "artifact": "13.66.0 (this session's delivery)",
+   "files": 106,
+   "tests": 1770,
+   "pass": 1712,
+   "fail": 41,
+   "skipped": 17,
+   "cancelled": 0
+  },
+  "after": {
+   "artifact": "13.67.0",
+   "files": 107,
+   "tests": 1781,
+   "pass": 1723,
+   "fail": 41,
+   "skipped": 17,
+   "cancelled": 0
+  },
+  "net_new_failures": 0,
+  "executed_delta": "+11, all in src/tests/wo-2026-12-14-05-a1.test.js; every other file identical in counts and failure names",
+  "baseline_red_carried": 41
+ },
+ "mutation_runner": {
+  "this_amendment": "18/18 red, controls green",
+  "earlier_verifiers": "identical to 13.66.0's runs after re-targeting two (verify-wo-2026-12-02-03 A4, verify-wo-2026-12-02-04 F1), which went green when the ruling made their target code redundant"
+ },
+ "queued_not_done": [
+  "MANIFEST_APPEND.json entries get no path inference (fragments do), so a path-less APPEND entry whose file exists at modules/{category}/{id}.md never loads. Pre-existing; now visible in selected_without_file as no_path.",
+  "skill_load_specialist loads the FIRST merged entry for an id, the compile the LAST; module-files' evidence form already reports the disagreement. Pre-existing.",
+  "The A2 walk on the live volume (run the shipped script there).",
+  "From 13.66.0, still open: the whitelisted skill_read, skill_audit, module_write, module_delete and module_restore take no access level."
+ ],
+ "line_endings": "skill-modular.js and always-load-census.js stay CRLF."
+}
