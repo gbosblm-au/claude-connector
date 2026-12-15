@@ -1,0 +1,56 @@
+WORK-ORDER-2026-12-14-06 R1: node scripts/wo-2026-12-14-06-tool-surface-search.mjs --gateway <Gateway 2.437.0 tree>
+
+registry 187 (dispatch cases 180, memory tools 7); files 167, functions 1737
+candidates 32, not reached 155; classified 187, unclassified 0
+by class: mutates_modules 10, reads_module_content 8, leaks_module_enumeration 6, none 163
+arbitrary code (not classifiable by a source search): 12
+gateway Tenax Gateway 2.437.0: 35 on the chat whitelist; mutates_modules on it: none
+  refused on the model path: skill_write, skill_write_addition, skill_merge_additions, skill_rollback, dispatch_rule_add, module_write, module_delete, module_restore, reference_write
+
+Candidates:
+  skill_read                 reads_module_content       [chat]
+  skill_write                mutates_modules            [refused]
+  skill_write_addition       mutates_modules            [refused]
+  skill_merge_additions      mutates_modules            [refused]
+  skill_history              none                       [chat]
+  skill_rollback             mutates_modules            [refused]
+  skill_audit                leaks_module_enumeration   [chat]
+  skill_consistency_audit    reads_module_content       +leaks_module_enumeration [chat]
+  skill_compile              reads_module_content      
+  skill_load_specialist      reads_module_content       [chat]
+  skill_recompile            reads_module_content       [chat]
+  personality_write          mutates_modules           
+  dispatch_rule_add          mutates_modules            [refused]
+  module_write               mutates_modules            [refused]
+  module_read                reads_module_content      
+  module_resolve             leaks_module_enumeration  
+  module_delete              mutates_modules            [refused]
+  module_restore             mutates_modules            [refused]
+  module_file_events         reads_module_content       +leaks_module_enumeration [chat]
+  bundle_ingest              none                       [chat]
+  archive_list               none                       [chat]
+  archive_read               none                       [chat]
+  archive_write              none                       [chat]
+  reference_list             leaks_module_enumeration   [chat]
+  reference_read             leaks_module_enumeration   [chat]
+  reference_write            mutates_modules            [refused]
+  script_list                none                       [chat]
+  script_read                none                       [chat]
+  script_write               none                       [chat]
+  store_discipline           leaks_module_enumeration  
+  module_ledger              reads_module_content       +leaks_module_enumeration
+  skill_selection_report     leaks_module_enumeration  
+
+Arbitrary code:
+  script_execute [chat]
+  document_render [chat]
+  pdf_render [chat]
+  xlsx_render [chat]
+  pptx_render [chat]
+  xlsx_edit
+  docx_edit
+  pptx_edit
+  homework_render
+  code_syntax
+  code_integrity
+  erp_config_validator

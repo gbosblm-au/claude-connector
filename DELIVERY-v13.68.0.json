@@ -1,0 +1,474 @@
+{
+  "version": "13.68.0",
+  "previous": "13.67.0",
+  "work_orders": [
+    "WO-2026-12-14-06 (the tools that never asked), release 1 of 2: R1 to R3; gates C1, C6, C8 (C2 is the gateway's)"
+  ],
+  "instruction_quoted": "can you imjplement the attached changes?",
+  "order_status_noted": "The order's header reads 'STATUS: DRAFT, NOT DISPATCHED'; built at Brian's request.",
+  "rulings": {
+    "O1_R4_scope": "Brian, 2026-12-15: \"All nine, keep scripts\" (remove Ava's seven plus dispatch_rule_add and reference_write at every level; script_write and script_execute stay, recorded as an open capability needing its own order)",
+    "C2_points": "Brian, 2026-12-15: \"Menu, executor and workflows\" (whitelist, plus a refusal in executeGatewayTool's proxy and in makeConnectorDispatch; gateway only)",
+    "O3_skill_read": "Brian, 2026-12-15: \"Refuse below full\" (release 2)",
+    "R7_skill_load_random": "Brian, 2026-12-15: \"Re-align to the shared rule\" (release 2; R7 as written withdrawn)",
+    "O2": "Moot: no mutation tool stays on the model path (O1)."
+  },
+  "premises_corrected": [
+    "Part A 'the full set of module-touching tools is the six I can name' (UNREAD): false. The derivation finds 10 mutation tools, 8 content readers and 6 enumerators, plus 12 tools that run caller-written code.",
+    "Part A 'The gateway whitelist is a single list' (UNREAD): true at source (Gateway routes/ti-chat.js CONNECTOR_TOOL_CHAT_WHITELIST, one Set; getConnectorTools caches per connector URL).",
+    "Part B1 'The instrument is the gateway whitelist': insufficient. The whitelist governs only the menu: executeGatewayTool proxies any name the model returns, and the workflow dispatcher runs any stored step, with steps supplied by the client (/capture, /import). Ruled: all three places.",
+    "Part B2 / R7 'skill_load_random ... will eventually reach everything': false at source. It is a gateway tool (lib/module-draw.js) and filters its pool by accessPermits before drawing (line 430). Its copy of the rule has drifted from 13.67.0 (lists, tenant default, first entry); ruled for release 2.",
+    "Part B3 'module_file_events ... without telling them what it says': false with include_snapshot true, which returns quarantined bodies (src/tools/module-files.js readModuleFileEvents).",
+    "Part A 'The owner connector is affected by this' (UNREAD): see owner_connector."
+  ],
+  "r1": {
+    "script": "scripts/wo-2026-12-14-06-tool-surface-search.mjs",
+    "report": "docs/R1-TOOL-SURFACE-13.68.0.txt and .json",
+    "summary": {
+      "registry": 187,
+      "dispatch_cases": 180,
+      "memory_tools": 7,
+      "candidates": 32,
+      "not_reached": 155,
+      "classified": 187,
+      "unclassified": 0,
+      "by_class": {
+        "mutates_modules": 10,
+        "reads_module_content": 8,
+        "leaks_module_enumeration": 6,
+        "none": 163
+      },
+      "arbitrary_code_unclassifiable_by_search": 12,
+      "files": 167,
+      "functions_indexed": 1737,
+      "unbalanced_files": 0,
+      "on_chat_whitelist": 35,
+      "mutates_modules_on_chat_whitelist": [],
+      "whitelisted_names_not_in_registry": [],
+      "refused_on_model_path": [
+        "skill_write",
+        "skill_write_addition",
+        "skill_merge_additions",
+        "skill_rollback",
+        "dispatch_rule_add",
+        "module_write",
+        "module_delete",
+        "module_restore",
+        "reference_write"
+      ],
+      "refused_names_not_in_registry": []
+    },
+    "classified_by_reading": {
+      "skill_read": {
+        "classification": "reads_module_content",
+        "also": [],
+        "basis": "src/tools/skill.js handleSkillRead: returns SKILL.md, SKILL_PENDING.md, SKILL_ADDITIONS.md or an archived version, whole.",
+        "on_chat_whitelist": true,
+        "refused_on_model_path": false
+      },
+      "skill_write": {
+        "classification": "mutates_modules",
+        "also": [],
+        "basis": "src/tools/skill.js handleSkillWrite: canonicalWrite replaces SKILL.md and archives the previous version.",
+        "on_chat_whitelist": false,
+        "refused_on_model_path": true
+      },
+      "skill_write_addition": {
+        "classification": "mutates_modules",
+        "also": [],
+        "basis": "src/tools/skill.js handleSkillWriteAddition: appends to SKILL_ADDITIONS.md and additions_meta.json.",
+        "on_chat_whitelist": false,
+        "refused_on_model_path": true
+      },
+      "skill_merge_additions": {
+        "classification": "mutates_modules",
+        "also": [],
+        "basis": "src/tools/skill.js handleSkillMergeAdditions: merges SKILL_ADDITIONS.md into SKILL.md through canonicalWrite.",
+        "on_chat_whitelist": false,
+        "refused_on_model_path": true
+      },
+      "skill_history": {
+        "classification": "none",
+        "also": [],
+        "basis": "src/tools/skill.js handleSkillHistory: SKILL.md version metadata (version ids, timestamps, line counts, change summaries); no module id, path or body.",
+        "on_chat_whitelist": true,
+        "refused_on_model_path": false
+      },
+      "skill_rollback": {
+        "classification": "mutates_modules",
+        "also": [],
+        "basis": "src/tools/skill.js handleSkillRollback: replaces SKILL.md with an archived version through canonicalWrite.",
+        "on_chat_whitelist": false,
+        "refused_on_model_path": true
+      },
+      "skill_audit": {
+        "classification": "leaks_module_enumeration",
+        "also": [],
+        "basis": "src/tools/skill.js handleSkillAudit: walks modules/ and returns path, lines, size and mtime per file.",
+        "on_chat_whitelist": true,
+        "refused_on_model_path": false
+      },
+      "skill_consistency_audit": {
+        "classification": "reads_module_content",
+        "also": [
+          "leaks_module_enumeration"
+        ],
+        "basis": "src/tools/module-consistency.js runConsistencyAudit: findings carry first_differing_line (body text) and every registered id and path.",
+        "on_chat_whitelist": true,
+        "refused_on_model_path": false
+      },
+      "skill_compile": {
+        "classification": "reads_module_content",
+        "also": [],
+        "basis": "src/tools/skill-modular.js handleSkillCompile: the compiled skill; filtered by module_access_level since 13.66.0 (filterModuleAccess).",
+        "on_chat_whitelist": false,
+        "refused_on_model_path": false
+      },
+      "skill_load_specialist": {
+        "classification": "reads_module_content",
+        "also": [],
+        "basis": "src/tools/skill-modular.js handleSkillLoadSpecialist: one module body; decided by moduleAccessDecision since 13.66.0.",
+        "on_chat_whitelist": true,
+        "refused_on_model_path": false
+      },
+      "skill_recompile": {
+        "classification": "reads_module_content",
+        "also": [],
+        "basis": "src/tools/skill-modular.js handleSkillRecompile: the compiled skill; filtered by the call's level since 13.66.0 (explicitLoadAccessLevel).",
+        "on_chat_whitelist": true,
+        "refused_on_model_path": false
+      },
+      "personality_write": {
+        "classification": "mutates_modules",
+        "also": [],
+        "basis": "src/tools/skill-modular.js handlePersonalityWrite: rewrites PERSONALITY.md, which the compile reads into every prompt.",
+        "on_chat_whitelist": false,
+        "refused_on_model_path": false
+      },
+      "dispatch_rule_add": {
+        "classification": "mutates_modules",
+        "also": [],
+        "basis": "src/tools/skill-modular.js handleDispatchRuleAdd: rewrites DISPATCH_RULES.json, which the compile reads (layer 0 mandatory rules).",
+        "on_chat_whitelist": false,
+        "refused_on_model_path": true
+      },
+      "module_write": {
+        "classification": "mutates_modules",
+        "also": [],
+        "basis": "src/tools/skill-content.js handleModuleWrite: writes a file under modules/ and its registration (references/manifest/ fragment).",
+        "on_chat_whitelist": false,
+        "refused_on_model_path": true
+      },
+      "module_read": {
+        "classification": "reads_module_content",
+        "also": [],
+        "basis": "src/tools/skill-content.js handleModuleRead: returns module bodies by path under modules/.",
+        "on_chat_whitelist": false,
+        "refused_on_model_path": false
+      },
+      "module_resolve": {
+        "classification": "leaks_module_enumeration",
+        "also": [],
+        "basis": "src/tools/skill-content.js handleModuleResolve: existence, resolved path, size, lines, sha256 and shadow copies for each requested path.",
+        "on_chat_whitelist": false,
+        "refused_on_model_path": false
+      },
+      "module_delete": {
+        "classification": "mutates_modules",
+        "also": [],
+        "basis": "src/tools/module-file-tools.js handleModuleDelete: quarantineModuleFile and purgeQuarantinedFile move or remove module files.",
+        "on_chat_whitelist": false,
+        "refused_on_model_path": true
+      },
+      "module_restore": {
+        "classification": "mutates_modules",
+        "also": [],
+        "basis": "src/tools/module-file-tools.js handleModuleRestore: restoreModuleFile moves a quarantined file back under modules/.",
+        "on_chat_whitelist": false,
+        "refused_on_model_path": true
+      },
+      "module_file_events": {
+        "classification": "reads_module_content",
+        "also": [
+          "leaks_module_enumeration"
+        ],
+        "basis": "src/tools/module-files.js readModuleFileEvents: include_snapshot true returns content_snapshot, the quarantined file's body; every event names an id and path.",
+        "on_chat_whitelist": true,
+        "refused_on_model_path": false
+      },
+      "bundle_ingest": {
+        "classification": "none",
+        "also": [],
+        "basis": "src/tools/bundle-tools.js handleBundleIngest: reached the tree only through a function named walk in another file (a shared name); it reads uploads and writes the bundle store.",
+        "on_chat_whitelist": true,
+        "refused_on_model_path": false
+      },
+      "archive_list": {
+        "classification": "none",
+        "also": [],
+        "basis": "src/tools/skill-content.js handleArchiveList: lists archive/ only; no module-tree file is written there (archiveDir is used by the archive tools alone).",
+        "on_chat_whitelist": true,
+        "refused_on_model_path": false
+      },
+      "archive_read": {
+        "classification": "none",
+        "also": [],
+        "basis": "src/tools/skill-content.js handleArchiveRead: reads archive/ only.",
+        "on_chat_whitelist": true,
+        "refused_on_model_path": false
+      },
+      "archive_write": {
+        "classification": "none",
+        "also": [],
+        "basis": "src/tools/skill-content.js handleArchiveWrite: writes archive/ only.",
+        "on_chat_whitelist": true,
+        "refused_on_model_path": false
+      },
+      "reference_list": {
+        "classification": "leaks_module_enumeration",
+        "also": [],
+        "basis": "src/tools/skill-content.js handleReferenceList: lists references/, including the references/manifest/ fragment files (one per category).",
+        "on_chat_whitelist": true,
+        "refused_on_model_path": false
+      },
+      "reference_read": {
+        "classification": "leaks_module_enumeration",
+        "also": [],
+        "basis": "src/tools/skill-content.js handleReferenceRead: returns any references/ file, including a references/manifest/ fragment (module ids, paths, triggers).",
+        "on_chat_whitelist": true,
+        "refused_on_model_path": false
+      },
+      "reference_write": {
+        "classification": "mutates_modules",
+        "also": [],
+        "basis": "src/tools/skill-content.js handleReferenceWrite: writes any .md/.txt/.json under references/, including references/manifest/*.json, which loadManifestFragments (src/tools/manifest-fragments.js) reads as module registrations.",
+        "on_chat_whitelist": false,
+        "refused_on_model_path": true
+      },
+      "script_list": {
+        "classification": "none",
+        "also": [],
+        "basis": "src/tools/skill-content.js handleScriptList: lists scripts/ only.",
+        "on_chat_whitelist": true,
+        "refused_on_model_path": false
+      },
+      "script_read": {
+        "classification": "none",
+        "also": [],
+        "basis": "src/tools/skill-content.js handleScriptRead: reads scripts/ only.",
+        "on_chat_whitelist": true,
+        "refused_on_model_path": false
+      },
+      "script_write": {
+        "classification": "none",
+        "also": [],
+        "basis": "src/tools/skill-content.js handleScriptWrite: writes scripts/ only. It writes the code ARBITRARY_CODE runs; see there.",
+        "on_chat_whitelist": true,
+        "refused_on_model_path": false
+      },
+      "script_execute": {
+        "classification": "none",
+        "also": [],
+        "basis": "not reached: no function reachable from its case touches the module tree",
+        "on_chat_whitelist": true,
+        "refused_on_model_path": false
+      },
+      "store_discipline": {
+        "classification": "leaks_module_enumeration",
+        "also": [],
+        "basis": "src/tools/hermes-admin-tools.js handleStoreDiscipline: list and forensics name refused write targets, modules/ paths among them; declare and release gate writes and change no module.",
+        "on_chat_whitelist": false,
+        "refused_on_model_path": false
+      },
+      "module_ledger": {
+        "classification": "reads_module_content",
+        "also": [
+          "leaks_module_enumeration"
+        ],
+        "basis": "src/tools/hermes-admin-tools.js handleModuleLedger: returns the module's mutation ledger and its intake record, whose commands_referenced holds command lines taken from the body (src/tools/module-intake.js runIntake).",
+        "on_chat_whitelist": false,
+        "refused_on_model_path": false
+      },
+      "skill_selection_report": {
+        "classification": "leaks_module_enumeration",
+        "also": [],
+        "basis": "src/tools/selection-telemetry.js selectionReport: the module ids every compile received, with each compile's person and session_id, across users.",
+        "on_chat_whitelist": false,
+        "refused_on_model_path": false
+      },
+      "document_render": {
+        "classification": "none",
+        "also": [],
+        "basis": "not reached: no function reachable from its case touches the module tree",
+        "on_chat_whitelist": true,
+        "refused_on_model_path": false
+      },
+      "pdf_render": {
+        "classification": "none",
+        "also": [],
+        "basis": "not reached: no function reachable from its case touches the module tree",
+        "on_chat_whitelist": true,
+        "refused_on_model_path": false
+      },
+      "xlsx_render": {
+        "classification": "none",
+        "also": [],
+        "basis": "not reached: no function reachable from its case touches the module tree",
+        "on_chat_whitelist": true,
+        "refused_on_model_path": false
+      },
+      "pptx_render": {
+        "classification": "none",
+        "also": [],
+        "basis": "not reached: no function reachable from its case touches the module tree",
+        "on_chat_whitelist": true,
+        "refused_on_model_path": false
+      },
+      "xlsx_edit": {
+        "classification": "none",
+        "also": [],
+        "basis": "not reached: no function reachable from its case touches the module tree",
+        "on_chat_whitelist": false,
+        "refused_on_model_path": false
+      },
+      "docx_edit": {
+        "classification": "none",
+        "also": [],
+        "basis": "not reached: no function reachable from its case touches the module tree",
+        "on_chat_whitelist": false,
+        "refused_on_model_path": false
+      },
+      "pptx_edit": {
+        "classification": "none",
+        "also": [],
+        "basis": "not reached: no function reachable from its case touches the module tree",
+        "on_chat_whitelist": false,
+        "refused_on_model_path": false
+      },
+      "homework_render": {
+        "classification": "none",
+        "also": [],
+        "basis": "not reached: no function reachable from its case touches the module tree",
+        "on_chat_whitelist": false,
+        "refused_on_model_path": false
+      },
+      "code_syntax": {
+        "classification": "none",
+        "also": [],
+        "basis": "not reached: no function reachable from its case touches the module tree",
+        "on_chat_whitelist": false,
+        "refused_on_model_path": false
+      },
+      "code_integrity": {
+        "classification": "none",
+        "also": [],
+        "basis": "not reached: no function reachable from its case touches the module tree",
+        "on_chat_whitelist": false,
+        "refused_on_model_path": false
+      },
+      "erp_config_validator": {
+        "classification": "none",
+        "also": [],
+        "basis": "not reached: no function reachable from its case touches the module tree",
+        "on_chat_whitelist": false,
+        "refused_on_model_path": false
+      }
+    },
+    "method_limits": [
+      "Static: functions are linked by name, so a shared name links every function of that name (over-approximation; bundle_ingest is such a hit, read and recorded none).",
+      "A tool that runs code the caller wrote cannot be classified by a source search; the 12 are listed in ARBITRARY_CODE with their reading.",
+      "HTTP routes are not tools and are not in the registry: GET /skill-export returns every .md and .json under the ava directory to a restore-token holder (the gateway's module draw and coding context use it)."
+    ]
+  },
+  "r2_r3": {
+    "whitelist": "One Set for every tenant and level (Gateway routes/ti-chat.js line 848). The falsifier (per-level whitelist) does not fire.",
+    "model_paths_before": "chat menu (whitelist), chat executor default branch (any name), workflow dispatcher (any stored step)",
+    "gateway_initiated": {
+      "lib/recalibration-runner.js (admin)": [
+        "reference_list",
+        "reference_read",
+        "reference_write",
+        "module_read",
+        "module_write"
+      ],
+      "lib/social-bundle.js": [
+        "module_resolve",
+        "module_read",
+        "reference_read"
+      ],
+      "lib/reading-vault-tools.js, routes/self-education.js": [
+        "script_execute"
+      ],
+      "lib/module-draw.js, lib/coding/module-context.js": [
+        "GET /skill-export"
+      ],
+      "routes/ti-chat.js fetchCompiledSkill, lib/coding/artefact-audit.js": [
+        "POST /ti-skill-compile"
+      ]
+    },
+    "note": "The gateway-initiated calls go over lib/connector-call.js or their own fetch, not through the menu, the executor or the workflow dispatcher, so the removal does not reach them (P6)."
+  },
+  "owner_connector": {
+    "finding": "The operator's direct MCP connection (createMcpServer CallTool, src/server-http.js) dispatches any tool name with no context; the gateway does not stand in front of it. SYSTEM_WRITE_TOOLS hides tools from a non-owner tenant's ListTools only, never from a call; on GET /tools it applies only when an X-Tenant-ID header names a tenant other than ava, and the gateway sends none.",
+    "after_this_release": "Direct MCP: every tool kept, deliberately (R4's owner path). A Tenax tenant whose connector is the owner connector gets the gateway's behaviour like every tenant: the nine are refused on its chat and workflow paths."
+  },
+  "c6": {
+    "method": "handleSkillCompile on the uploaded manifests (stub module files), 14 queries at each of full, standard and restricted, 13.67.0 against 13.68.0",
+    "result": "42 of 42 identical: compiled text sha256 and modules_loaded",
+    "source_diff": "src/ differs from 13.67.0 only by src/tests/wo-2026-12-14-06.test.js"
+  },
+  "deploy_order": "Any order with Gateway 2.437.0: this release changes no runtime behaviour. The parent order's constraint is unchanged: Gateway 2.436.0 or later in front of any connector from 13.66.0 on.",
+  "companion_release": "Gateway 2.437.0 (R4, R5, C2)",
+  "changed_files": {
+    "added": [
+      "CHANGELOG-v13.68.0.md",
+      "DELIVERY-v13.68.0.json",
+      "docs/R1-TOOL-SURFACE-13.68.0.json",
+      "docs/R1-TOOL-SURFACE-13.68.0.txt",
+      "scripts/verify-wo-2026-12-14-06-mutations.mjs",
+      "scripts/wo-2026-12-14-06-tool-surface-search.mjs",
+      "src/tests/wo-2026-12-14-06.test.js"
+    ],
+    "modified": [
+      "package.json"
+    ]
+  },
+  "full_suite": {
+    "runner": "node cc_suite.mjs <tree> <out.json> 2 (one process per test file), node v22.23.5",
+    "before": {
+      "artifact": "13.67.0 (this session's delivery)",
+      "files": 107,
+      "tests": 1781,
+      "pass": 1723,
+      "fail": 41,
+      "skipped": 17,
+      "cancelled": 0
+    },
+    "after": {
+      "artifact": "13.68.0 (final tree)",
+      "files": 108,
+      "tests": 1794,
+      "pass": 1736,
+      "fail": 41,
+      "skipped": 17,
+      "cancelled": 0
+    },
+    "net_new_failures": 0,
+    "executed_delta": "+13, all in src/tests/wo-2026-12-14-06.test.js (13 pass). Every other file identical in counts and failure names.",
+    "baseline_red_carried": "41 failures on 13.67.0, the same 41 by name on 13.68.0."
+  },
+  "mutation_runner": {
+    "this_order": "16/16 red, controls green",
+    "earlier_verifiers": "all 27 identical to 13.67.0's runs (22 exit 0, 5 exit 1 on both; per-mutation lines identical)"
+  },
+  "queued_not_done": [
+    "Release 2 (13.69.0, gates C3, C4, C5, C7): R6 for module_read, skill_consistency_audit (R8), module_file_events (include_snapshot), module_ledger (intake commands) and skill_read (ruled: refuse below full); R9 and R10 for skill_audit, module_resolve, reference_list, reference_read, skill_selection_report, store_discipline and module_file_events; R7 re-aligned in the gateway (ruled); R11 the always_load rename.",
+    "OPEN CAPABILITY (ruled to stay): script_write with script_execute, or with any renderer, edit tool, homework_render or validator, runs caller-written Python that can read and write the whole module tree at any level. On the chat whitelist: script_write, script_execute, document_render, pdf_render, xlsx_render, pptx_render. Needs its own order.",
+    "skill_selection_report returns other users' person and session_id with the modules their compiles received. Not on the chat whitelist; reachable by the owner's MCP connection and by a model that emits the name (the executor proxies non-refused names).",
+    "The workflow dispatcher sends gateway-local tool names to the connector: a captured personality_write step, run as a workflow, reaches the connector's personality_write, which rewrites the shared PERSONALITY.md. Not in the ruled nine.",
+    "SYSTEM_WRITE_TOOLS is a listing filter, not a call guard (see owner_connector). store_discipline's header says it is in SYSTEM_WRITE_TOOLS; the set does not contain it.",
+    "Gateway features that read modules with no access level were found and not examined for level: social bundles (module_resolve, module_read, reference_read), the coding context (/skill-export), the artefact audit compile (/ti-skill-compile).",
+    "executeGatewayTool still proxies any non-local tool name that is not one of the nine, including read and enumeration tools not on the whitelist (module_read, module_resolve, module_ledger, store_discipline, skill_selection_report). Release 2's connector filters close the content and enumeration side for those tools."
+  ],
+  "line_endings": "New files LF; package.json unchanged in its endings."
+}
