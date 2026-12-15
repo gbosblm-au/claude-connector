@@ -5,12 +5,12 @@
 //   skill_compile          - Compile a session SKILL.md from CORE + selected specialists.
 //                            Returns in same format as skill_read so stub needs no changes.
 //   skill_load_specialist  - Add a specialist module to the compiled skill mid-session.
-//   personality_write      - Write to PERSONALITY.md Section A (observed texture). No confirmation.
+//   personality_write      - v13.69.0: writes only the gateway's per-user Postgres row; no file.
 //   dispatch_rule_add      - Add or update a learned routing rule in DISPATCH_RULES.json.
 //
 // File layout additions on Railway volume (/data/skill/ava/ by default):
 //   CORE.md                      - always-loaded base
-//   PERSONALITY.md               - two-section personality record
+//   PERSONALITY.md               - no longer read or written (v13.69.0, WORK-ORDER-2026-12-15-01)
 //   MANIFEST.json                - module registry (static: what modules exist)
 //   DISPATCH_RULES.json          - learned routing intelligence (evolves with feedback)
 //   modules/                     - specialist module files
@@ -47,6 +47,7 @@ import {
   resolveSessionIdentity,
   gatewayConfigured,
   moduleFrequencyRemote,
+  profileWriteRemote,
 } from './ti-tools-client.js';
 
 import {
@@ -94,6 +95,8 @@ export function getModularPaths() {
   return {
     avaDir,
     coreFile:          avaDir + 'CORE.md',
+    // v13.69.0: the path is kept so audits can report a stale file; nothing
+    // reads it for the prompt and nothing writes it.
     personalityFile:   avaDir + 'PERSONALITY.md',
     manifestFile:      avaDir + 'MANIFEST.json',
     manifestAppendFile: avaDir + 'MANIFEST_APPEND.json',
@@ -131,54 +134,18 @@ function countLines(content) {
 }
 
 // ---------------------------------------------------------------------------
-// Patch 2: Startup personality sync  (added v12.5.1)
+// Startup personality sync: REMOVED in v13.69.0 (WORK-ORDER-2026-12-15-01 R4,
+// Brian's ruling "Delete sync, refuse all writers").
 //
-// Pushes the current PERSONALITY.md to Railway gateway Postgres on every
-// module load (i.e. every connector restart/redeploy).
-//
-// Why this is needed:
-//   The gateway personality route was broken before v1.3.1 of ts-gateway-service
-//   (POST /personality/write was registered as POST /write — different paths in
-//   Express). All personality_write syncs silently 404'd. Content accumulated on
-//   the Railway volume but Postgres never received it, so DR snapshots showed
-//   "Empty" even with a 50-line PERSONALITY.md.
-//
-// This catches up immediately on the next deploy and self-heals on every restart
-// thereafter so volume and Postgres never drift apart.
-//
-// Conditions:
-//   - Only runs when both TS_TENANT_GATEWAY_URL and TS_CLIENT_API_KEY are set.
-//   - Skips if PERSONALITY.md is absent or empty (new installs, client tenants).
-//   - Errors are non-fatal: a warning is logged and the module continues loading.
+// It read PERSONALITY.md on every module load and, when the file was present,
+// POSTed it with the connector's API key and no user_id to the gateway's
+// /personality/write, whose handler (Gateway routes/personality.js
+// handlePersonalityWrite) writes only personality_tenant_legacy, the
+// tenant-wide archive no session has read since Gateway 2.277.0. It never
+// wrote a per-user profile row. It returned before any request, and logged
+// nothing, when the file was absent. The profile is the gateway's per-user
+// Postgres row; nothing on the connector writes or reads it from a file.
 // ---------------------------------------------------------------------------
-
-( async () => {
-  const _gwUrl = process.env.TS_TENANT_GATEWAY_URL;
-  const _gwKey = process.env.TS_CLIENT_API_KEY;
-  if ( !_gwUrl || !_gwKey ) return;
-
-  try {
-    const paths = getModularPaths();
-    if ( !existsSync( paths.personalityFile ) ) return;
-
-    const _content = readFileSync( paths.personalityFile, 'utf8' ).trim();
-    if ( !_content ) return;
-
-    const _res = await fetch( `${ _gwUrl.replace( /\/$/, '' ) }/personality/write`, {
-      method:  'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body:    JSON.stringify( { api_key: _gwKey, content: _content } ),
-    } );
-
-    if ( _res.ok ) {
-      log( 'info', `[personality-sync] Startup sync OK — pushed PERSONALITY.md to gateway Postgres (${ countLines( _content ) } lines).` );
-    } else {
-      log( 'warn', `[personality-sync] Startup sync failed — HTTP ${ _res.status } from gateway. Will retry on next personality_write call.` );
-    }
-  } catch ( _err ) {
-    log( 'warn', `[personality-sync] Startup sync error (non-fatal): ${ _err.message }` );
-  }
-} )();
 
 // ---------------------------------------------------------------------------
 // Layer 0: Person Prior (v11.3.0; v13.59.0, WORK-ORDER-2026-12-13-03 Part E)
@@ -1422,16 +1389,16 @@ function compileSkill(query, contextHint, paths, personPrior = null, moduleAcces
 
   // v13.59.0 (R11, C5): the fixed part of every compile, charged first. Read
   // here (cached) so the specialists' allowance is known before the budget.
-  // Read PERSONALITY.md and inject immediately after CORE so observed interaction
-  // texture is active for every session. Placed before modules so personality context
-  // frames how specialist knowledge is applied.
-  const personalityContent = existsSync(paths.personalityFile)
-    ? cachedReadFile(paths.personalityFile).trim()
-    : '';
+  // v13.69.0 (WORK-ORDER-2026-12-15-01 R3, Brian's ruling "Delete the file
+  // read"): PERSONALITY.md is no longer read. The profile reaches the prompt
+  // from the gateway's per-user Postgres row (Gateway routes/ti-chat.js, the
+  // "## User Personality Profile" block after the compiled skill); reading the
+  // file here as well was a second path, and repointing it to the row would
+  // have put the profile in the prompt twice. The fixed part is CORE and the
+  // self-check.
   const selfCheckPath = moduleMap[SELF_CHECK_ID] ? resolveModulePath(SELF_CHECK_ID, { paths, manifest }).resolved_path_absolute : null;
   const selfCheckText = selfCheckPath && existsSync(selfCheckPath) ? '\n\n' + cachedReadFile(selfCheckPath) : '';
   const fixedAssembly = [measurePart('CORE', 'core', core, 'CORE.md')];
-  if (personalityContent) fixedAssembly.push(measurePart('PERSONALITY', 'personality', '\n\n' + personalityContent, 'PERSONALITY.md'));
   const selfCheckPart = selfCheckText ? measurePart(SELF_CHECK_ID, 'self_check', selfCheckText, moduleMap[SELF_CHECK_ID].path) : null;
   const fixedTokens = [...fixedAssembly, ...(selfCheckPart ? [selfCheckPart] : [])].reduce((n, p) => n + p.tokens_charged, 0);
   const tokenCap = compileTokenCap(manifest);
@@ -1475,9 +1442,7 @@ function compileSkill(query, contextHint, paths, personPrior = null, moduleAcces
 
   log('info', `skill-modular: compiled ${orderedIds.length + 1} modules (+ CORE + meta-self-check)`);
 
-  const parts = personalityContent
-    ? [core, '\n\n' + personalityContent]
-    : [core];
+  const parts = [core];
 
   // v13.39.0 (H-7): every part is measured as it is appended, so body sizes
   // are counted at assembly and the occupancy total is the sum of what was
@@ -1985,29 +1950,42 @@ export const skillLoadSpecialistToolDefinition = {
 export const personalityWriteToolDefinition = {
   name: 'personality_write',
   description:
-    'Write or append to PERSONALITY.md Section A (Observed Texture) on Railway persistent volume. ' +
-    'Section A captures specific phenomenological observations about how Ava actually works in practice ' +
-    'that are too specific to rise to a skill addition but real enough to preserve. No user confirmation ' +
-    'required. Brian has authorised Ava to write Section A freely. Section B (Structural Positions) is ' +
-    'read-only from this tool and changes only through IFA session work.',
+    'Persist a durable update to THIS user\'s personality profile: the per-user row in the gateway\'s Postgres ' +
+    '(table personality, keyed by tenant and user), the same row Tenax injects into every prompt. Nothing is written ' +
+    'to PERSONALITY.md (retired in v13.69.0). The tenant and user come from the call (a Tenax session or workflow ' +
+    'supplies them; a direct call may pass tenant_id and user_id); with no user, nothing is written. ' +
+    'Same contract as the gateway\'s personality_write: mode replace (whole profile; requires base_revision, and ' +
+    'remove_sections to delete a section), merge (adds missing ## sections; an existing heading is never overwritten), ' +
+    'append_section (one new ## section), or calibration (one Rapport calibration entry). Default merge. ' +
+    'Read `outcome`: no_change_superseded_by_merge means the text was DISCARDED (the sections are named in `discarded`), ' +
+    'no_change_identical means it was already there. The legacy fields observation and observation_label are accepted ' +
+    'as append_section (heading = observation_label, body = observation).',
   inputSchema: {
     type: 'object',
     properties: {
-      observation: {
-        type: 'string',
-        description: 'The specific observation to record. First-person, concrete, non-analytical. What was noticed in practice.',
+      mode: { type: 'string', enum: ['replace', 'merge', 'append_section', 'calibration'], description: 'Default merge.' },
+      content: { type: 'string', description: 'Profile text. For append_section, the body beneath the new heading.' },
+      section: { type: 'string', description: 'Heading without "## "; required for append_section.' },
+      reason: { type: 'string', description: 'One-line justification, stored in the revision history. Required.' },
+      base_revision: { type: 'integer', description: 'The revision the text was composed from (0 when there was no profile). Required for replace.' },
+      remove_sections: { type: 'array', items: { type: 'string' }, description: 'replace only: the exact headings deleted on purpose.' },
+      calibration: {
+        type: 'object',
+        description: 'Required for mode=calibration.',
+        properties: {
+          outcome: { type: 'string', enum: ['landed', 'missed', 'repair_open', 'repair_closed'] },
+          what: { type: 'string' },
+          evidence: { type: 'string', description: 'The person\'s own words, quoted. Required.' },
+          repair: { type: 'string' },
+          demonstration: { type: 'string' },
+        },
+        required: ['outcome', 'what', 'evidence'],
       },
-      observation_label: {
-        type: 'string',
-        description: 'Short bold label for the observation (e.g. "On the texture of disagreement"). Used as the entry heading.',
-      },
-      mode: {
-        type: 'string',
-        enum: ['append', 'replace_entry'],
-        description: 'append: add a new entry to Section A. replace_entry: replace the entry with this label if it exists.',
-      },
+      tenant_id: { type: 'string', description: 'Direct calls only; a Tenax call supplies it.' },
+      user_id: { type: 'string', description: 'Direct calls only; a Tenax call supplies it.' },
+      observation: { type: 'string', description: 'Legacy: the body of an append_section.' },
+      observation_label: { type: 'string', description: 'Legacy: the heading of an append_section.' },
     },
-    required: ['observation', 'observation_label'],
   },
 };
 
@@ -2288,97 +2266,121 @@ export async function handleSkillLoadSpecialist(args, context = null) {
   };
 }
 
+/**
+ * The answer every PERSONALITY.md writer gives from v13.69.0
+ * (WORK-ORDER-2026-12-15-01 R4, Brian's ruling "Delete sync, refuse all
+ * writers"): the profile is the gateway's per-user Postgres row, so a file
+ * written here would be read by nothing and trusted by the next reader who
+ * found it. Used by POST /restore-personality and the PERSONALITY.md key of
+ * /restore-modules (src/server-http.js); personality_write writes the row.
+ */
+export const PERSONALITY_FILE_RETIRED = Object.freeze({
+  code: 'PERSONALITY_FILE_RETIRED',
+  error: 'PERSONALITY.md is retired: the profile is the gateway\'s per-user Postgres row, and the connector neither reads nor writes the file.',
+  use_instead: 'personality_write (the gateway\'s, or the connector\'s, which writes the same per-user row), or the gateway admin route POST /admin/personality/write/:tenant_id/:user_id.',
+});
+
+const PERSONALITY_MODES = Object.freeze(['replace', 'merge', 'append_section', 'calibration']);
+
+/** One answer of personality_write, as MCP content. */
+function personalityAnswer(body, isError) {
+  return { content: [{ type: 'text', text: JSON.stringify(body, null, 2) }], ...(isError ? { isError: true } : {}) };
+}
+
+/**
+ * personality_write on the connector (v13.69.0, WORK-ORDER-2026-12-15-01,
+ * Brian's ruling: "SHOULD WRITE ONLY TO THE POSTGRES TABLE").
+ *
+ * Until 13.68.0 it rewrote PERSONALITY.md, which the compile injected into
+ * every prompt, and posted the file to the gateway's tenant-wide legacy
+ * archive. It now writes only the per-user row of the gateway's personality
+ * table, through POST /ti-tools/profile-write (Gateway routes/ti-tools.js),
+ * which calls the same writePersonalityForUser the gateway's own
+ * personality_write calls. No file is read or written.
+ *
+ * Identity is resolveSessionIdentity(context, args): the gateway's per-call
+ * context (a proxied call or a workflow step), else tenant_id / user_id on a
+ * direct call, else the session context, else TS_TENANT_ID for the tenant.
+ * With no user, or no gateway configured, nothing is written and the answer
+ * says why. The store's refusals (a replace that would delete sections, a
+ * stale base revision, a protected section, a calibration without evidence)
+ * come back with their outcome. A discarded merge is reported as such, never
+ * as success.
+ *
+ * @param {object} args
+ * @param {object|null} [context]
+ * @returns {Promise<{ content: object[], isError?: true }>}
+ */
 export async function handlePersonalityWrite(args, context = null) {
-  const paths = getModularPaths();
-  ensureModularDirs(paths);
+  const a = args && typeof args === 'object' ? args : {};
+  const legacy = typeof a.observation === 'string' && typeof a.observation_label === 'string' && a.mode === undefined && a.content === undefined;
+  if (typeof a.observation === 'string' && a.mode === 'replace_entry') {
+    return personalityAnswer({ written: false, outcome: 'refused_invalid_request', error: 'replace_entry_retired',
+      note: 'mode replace_entry edited a PERSONALITY.md entry in place, and the file is retired. To change an existing section of the profile, read it and send mode "replace" with base_revision; to add one, send mode "append_section". Nothing was written.' }, true);
+  }
+  const mode = legacy ? 'append_section' : String(a.mode || 'merge').trim();
+  const content = legacy ? a.observation.trim() : (typeof a.content === 'string' ? a.content : undefined);
+  const section = legacy ? a.observation_label.trim() : (typeof a.section === 'string' ? a.section.trim() : '');
+  const reason = typeof a.reason === 'string' && a.reason.trim() ? a.reason.trim() : (legacy ? `personality_write observation: ${section}`.slice(0, 200) : '');
+  const hasBase = a.base_revision !== undefined && a.base_revision !== null;
+  const refuse = (error, outcome, note) => personalityAnswer({ written: false, error, outcome, note }, true);
 
-  const observation = typeof args.observation === 'string' ? args.observation.trim() : '';
-  const label = typeof args.observation_label === 'string' ? args.observation_label.trim() : '';
-  const mode = args.mode || 'append';
-
-  if (!observation || !label) {
-    return {
-      content: [{ type: 'text', text: JSON.stringify({ error: 'observation and observation_label are required' }, null, 2) }],
-      isError: true,
-    };
+  if (!reason) return refuse('reason_required', 'refused_reason_required', 'A one-line reason is required so the revision history stays meaningful. Nothing was written.');
+  if (!PERSONALITY_MODES.includes(mode)) return refuse('invalid_mode', 'refused_invalid_mode', `mode must be ${PERSONALITY_MODES.join(', ')}. Nothing was written.`);
+  if (mode === 'append_section' && !section) return refuse('section_required', 'refused_section_required', 'section (heading) is required for mode=append_section. Nothing was written.');
+  if ((mode === 'replace' || mode === 'merge') && typeof content !== 'string') return refuse('content_required', 'refused_content_required', 'content is required for mode=replace|merge. Nothing was written.');
+  if (mode === 'calibration' && !(a.calibration && typeof a.calibration === 'object' && !Array.isArray(a.calibration))) {
+    return refuse('calibration_required', 'refused_calibration_required', 'calibration { outcome, what, evidence, repair?, demonstration? } is required for mode=calibration. Nothing was written.');
+  }
+  if (hasBase && !(Number.isInteger(a.base_revision) && a.base_revision >= 0)) {
+    return refuse('invalid_base_revision', 'refused_invalid_request', 'base_revision must be a non-negative integer (0 when there was no profile). Nothing was written.');
+  }
+  if (mode === 'replace' && !hasBase) {
+    return refuse('base_revision_required', 'refused_base_revision_required', 'A replace overwrites the whole profile, so it must name the revision it was composed from (base_revision). Nothing was written.');
   }
 
-  // Read or seed PERSONALITY.md
-  let content = existsSync(paths.personalityFile)
-    ? readFileSync(paths.personalityFile, 'utf8')
-    : '# Ava Personality Record\n\n---\n\n## SECTION A: Observed Texture\n\n---\n\n## SECTION B: Structural Positions\n\n---\n';
-
-  const dateStr = new Date().toISOString().slice(0, 10);
-  const newEntry = `\n**${label}:** ${observation}\n`;
-  const dateMarker = `\n*Last Section A update: ${dateStr}*`;
-
-  if (mode === 'replace_entry') {
-    // Replace existing entry with this label
-    const labelPattern = new RegExp(`\\n\\*\\*${label.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}:\\*\\*[^\\n]*\\n`, 'g');
-    if (labelPattern.test(content)) {
-      content = content.replace(labelPattern, newEntry);
-    } else {
-      // Not found, append instead
-      content = content.replace(/(\*Last Section A update:.*\*\n?)/, newEntry + '$1');
-    }
-  } else {
-    // Append: insert before the last-update line in Section A
-    if (content.includes('*Last Section A update:')) {
-      content = content.replace(/(\*Last Section A update:.*\*\n?)/, newEntry + '\n---\n\n## SECTION B: Structural Positions\n' +
-        content.split('## SECTION B:')[1]);
-      // Simpler: just insert before the last-update marker
-      content = content.replace(/(\*Last Section A update:.*?)(\n---\n\n## SECTION B)/, newEntry + '$1$2');
-    } else if (content.includes('## SECTION B:')) {
-      content = content.replace('## SECTION B:', newEntry + '\n---\n\n## SECTION B:');
-    } else {
-      content += newEntry;
-    }
+  const { tenantId, userId } = resolveSessionIdentity(context, a);
+  if (!gatewayConfigured() || !tenantId || !userId) {
+    const missing = [!tenantId ? 'tenant_id' : null, !userId ? 'user_id' : null].filter(Boolean).join(' and ');
+    const why = !gatewayConfigured() ? 'gateway_not_configured' : `identity_unresolved: no ${missing} for this call`;
+    log('warn', `personality_write: not written (${why}); no file is written in its place`);
+    return personalityAnswer({ written: false, error: !gatewayConfigured() ? 'gateway_not_configured' : 'user_scope_required',
+      outcome: !gatewayConfigured() ? 'refused_gateway_not_configured' : 'refused_user_scope_required', store: 'gateway_postgres',
+      note: `NOT WRITTEN (${why}). The profile is the gateway's per-user Postgres row and PERSONALITY.md is retired, so there is nowhere else to write it. Call from a Tenax session, or pass tenant_id and user_id.` }, true);
   }
 
-  // Update last-modified date
-  content = content.replace(/\*Last Section A update:.*\*/, `*Last Section A update: ${dateStr}*`);
-
-  // v13.39.0 (H-3): PERSONALITY.md is a compile input; its mutation is ledgered.
-  const personalityBefore = fileDigest(paths.personalityFile);
-  writeFileSync(paths.personalityFile, content, 'utf8');
-  appendLedgerEntry({
-    file: paths.personalityFile, kind: 'skill_file', action: 'write', actor: actorFrom(context),
-    reason: `personality_write ${mode}: ${label}`, tool: 'personality_write',
-    before: personalityBefore, after: contentDigest(content),
-  });
-  // v13.20.0. mtime validation would catch this on the next compile anyway;
-  // invalidating explicitly removes the dependence on stat granularity, which
-  // matters most for the author who writes a module and immediately asks a
-  // question about it.
-  invalidateSkillFile(paths.personalityFile);
-  log('info', `personality_write: wrote observation "${label}" (${mode})`);
-
-  // Non-blocking: sync personality content to Railway gateway Postgres.
-  // Enables nightly WordPress DR backup without Anthropic token cost.
-  const _gwUrl = process.env.TS_TENANT_GATEWAY_URL;
-  const _gwKey = process.env.TS_CLIENT_API_KEY;
-  if ( _gwUrl && _gwKey ) {
-    fetch( `${ _gwUrl.replace( /\/$/, '' ) }/personality/write`, {
-      method:  'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body:    JSON.stringify( { api_key: _gwKey, content } ),
-    } ).catch( () => {} ); // Best effort — never blocks the tool response
+  try {
+    const res = await profileWriteRemote({
+      tenantId, userId, mode, content, section: mode === 'append_section' ? section : undefined,
+      reason, source: 'ai_auto',
+      baseRevision: hasBase ? a.base_revision : undefined,
+      removeSections: Array.isArray(a.remove_sections) ? a.remove_sections : undefined,
+      calibration: mode === 'calibration' ? a.calibration : undefined,
+    });
+    const discarded = Array.isArray(res.discarded) ? res.discarded : [];
+    const written = res.changed === true;
+    log('info', `personality_write: gateway row (tenant=${tenantId}, user=${userId}) outcome=${res.outcome || 'unknown'} rev=${res.revision}${legacy ? ' (legacy observation form)' : ''}`);
+    return personalityAnswer({
+      written, outcome: res.outcome || null, store: 'gateway_postgres', mode, revision: res.revision ?? null,
+      updated_at: res.updated_at ?? null, added: Array.isArray(res.added) ? res.added : [], discarded,
+      ...(res.removed ? { removed: res.removed } : {}),
+      ...(res.calibration_line ? { calibration_line: res.calibration_line } : {}),
+      ...(legacy ? { legacy_form: 'observation and observation_label were written as append_section' } : {}),
+      note: res.outcome === 'no_change_superseded_by_merge'
+        ? `DISCARDED: ${discarded.map((h) => `"${h}"`).join(', ') || 'the payload'} already exist with different text, and ${mode} never overwrites a heading. To change them, read the profile and send mode "replace" with base_revision.`
+        : written ? 'Written to the gateway\'s per-user profile row.' : 'No change: the row already holds this text.',
+    }, false);
+  } catch (err) {
+    const body = err && err.body && typeof err.body === 'object' ? err.body : null;
+    const outcome = (body && (body.outcome || body.error)) || (err && err.status ? 'error' : 'unreachable');
+    log('warn', `personality_write: gateway row not written (${outcome}): ${err && err.message}`);
+    const out = { written: false, outcome, store: 'gateway_postgres', status: (err && err.status) || null, error: err && err.message };
+    if (body && body.message) out.message = body.message;
+    for (const k of ['missing_sections', 'extra_sections', 'protected_sections']) if (body && Array.isArray(body[k])) out[k] = body[k];
+    for (const k of ['base_revision', 'current_revision', 'revision']) if (body && body[k] !== undefined) out[k] = body[k];
+    out.note = 'NOT WRITTEN. The gateway did not take this write, and no file is written in its place.';
+    return personalityAnswer(out, true);
   }
-
-  return {
-    content: [{
-      type: 'text',
-      text: JSON.stringify({
-        success: true,
-        observation_label: label,
-        mode,
-        section: 'A',
-        date: dateStr,
-        line_count: countLines(content),
-        note: 'Section A observation written to PERSONALITY.md. Section B unchanged.',
-      }, null, 2),
-    }],
-  };
 }
 
 export async function handleDispatchRuleAdd(args, context = null) {
@@ -2961,6 +2963,14 @@ export async function handleModulesRestoreFromWp(body) {
     // D15 / R11: the record and the quarantine are not mirror targets. A push
     // that wrote module-history/ could rewrite the record of a purge; one that
     // wrote quarantine/ could plant a file a later restore would move back.
+    // v13.69.0 (WORK-ORDER-2026-12-15-01 R4): PERSONALITY.md is retired; a
+    // push that names it at the root of the ava directory is skipped, so a
+    // WordPress mirror cannot recreate a file nothing reads.
+    if (logForm.toLowerCase() === 'personality.md') {
+      skipped.push({ path: relativePath, reason: PERSONALITY_FILE_RETIRED.error, code: PERSONALITY_FILE_RETIRED.code });
+      log('warn', `restore-modules: SKIPPED ${logForm} (${PERSONALITY_FILE_RETIRED.code})`);
+      continue;
+    }
     if (logForm.startsWith('module-history/') || logForm.startsWith('quarantine/')) {
       skipped.push({ path: relativePath, reason: 'module-history/ and quarantine/ are written only by module_delete and module_restore, never by a mirror push' });
       log('warn', `restore-modules: SKIPPED ${logForm} (protected: event record or quarantine)`);

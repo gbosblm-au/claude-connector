@@ -62,7 +62,9 @@ describe( 'H-7 compile occupancy', () => {
     assert.match( o.method, /assembly_estimate/ );
     assert.equal( o.basis, OCC.TOKEN_ESTIMATOR );
     // Independently: the sum of what was concatenated, part by part, on both bases.
-    const texts = [ FILES[ 'CORE.md' ], '\n\n' + FILES[ 'PERSONALITY.md' ].trim(), '\n\n' + FILES[ ALWAYS ], '\n\n' + FILES[ GARDEN ], '\n\n' + FILES[ SELF ] ];
+    // CHANGED (13.69.0, WORK-ORDER-2026-12-15-01 R3): PERSONALITY.md is on the
+    // volume and is not a part: the compile no longer reads it.
+    const texts = [ FILES[ 'CORE.md' ], '\n\n' + FILES[ ALWAYS ], '\n\n' + FILES[ GARDEN ], '\n\n' + FILES[ SELF ] ];
     const want = texts.reduce( ( n, t ) => n + charged( t ), 0 );
     const wantQuarter = texts.reduce( ( n, t ) => n + tokensOf( t ), 0 );
     assert.equal( o.tokens_used, want );
@@ -88,7 +90,8 @@ describe( 'H-7 compile occupancy', () => {
     vol = buildCompileVolume();
     const o = body( await SM.handleSkillCompile( { query: 'garden and cooking' } ) ).occupancy;
     const ids = o.modules.map( ( m ) => m.id );
-    assert.deepEqual( [ ...ids ].sort(), [ 'CORE', 'PERSONALITY', 'always-meta', 'cooking', 'garden', 'meta-self-check' ] );
+    // CHANGED (13.69.0, R3): no PERSONALITY part.
+    assert.deepEqual( [ ...ids ].sort(), [ 'CORE', 'always-meta', 'cooking', 'garden', 'meta-self-check' ] );
     assert.equal( ids[ 0 ], 'cooking', 'sorted by size, largest first' );
     const cooking = o.modules[ 0 ];
     assert.equal( cooking.role, 'module' );
@@ -117,7 +120,7 @@ describe( 'H-7 compile occupancy', () => {
   test( 'C-OCC-TRUNCATION-POLICY: over the token ceiling the unprotected are demoted whole; the protected set over it is returned whole and flagged', async () => {
     // CHANGED (13.59.0, R11): before, nothing was demoted for tokens and every
     // selected module was returned over the cap. Now the ceiling demotes the
-    // unprotected; CORE, PERSONALITY, the self-check and the always_load member
+    // unprotected; CORE, the self-check and the always_load member (13.69.0: no PERSONALITY)
     // alone still exceed a 10-token ceiling, and are returned whole and flagged.
     vol = buildCompileVolume( { max_compiled_tokens: 10 } );
     const r = body( await SM.handleSkillCompile( { query: 'garden and cooking' } ) );
@@ -146,7 +149,7 @@ describe( 'H-7 compile occupancy', () => {
     vol = buildCompileVolume();
     const full = body( await SM.handleSkillCompile( { query: 'garden and cooking' } ) );
     const part = ( id ) => full.occupancy.modules.find( ( m ) => m.id === id ).tokens_charged;
-    const cap = part( 'CORE' ) + part( 'PERSONALITY' ) + part( 'meta-self-check' ) + part( 'always-meta' ) + part( 'garden' ) + 5;
+    const cap = part( 'CORE' ) + part( 'meta-self-check' ) + part( 'always-meta' ) + part( 'garden' ) + 5;
     vol.cleanup();
     vol = buildCompileVolume( { max_compiled_tokens: cap } );
     const r = body( await SM.handleSkillCompile( { query: 'garden and cooking' } ) );

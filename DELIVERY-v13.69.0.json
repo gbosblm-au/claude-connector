@@ -1,0 +1,235 @@
+{
+  "version": "13.69.0",
+  "previous": "13.68.0",
+  "work_orders": [
+    "WO-2026-12-15-01 (the profile that stopped being a file): R1 to R6 and R8 at source; R7 and C6 are a live-row write, on Brian's side"
+  ],
+  "instruction_quoted": "can you implement the attached changes",
+  "rulings": {
+    "R3": "Brian, 2026-12-15: \"Delete the file read\" (the gateway already injects the Postgres row; repointing would inject it twice)",
+    "R4": "Brian, 2026-12-15: \"Delete sync, refuse all writers\", then: \"VERIFYING THE FILE SHOULD NOT BE WRITTEN. the connector's own personality_write (reachable over MCP and through workflows) SHOULD WRITE ONLY TO THE POSTGRES TABLE.\"",
+    "C3_P3": "Brian, 2026-12-15: \"Log the state only\" (Gateway 2.438.0 loadPersonality)",
+    "R5": "Brian, 2026-12-15: \"Absent fine, present stale\"",
+    "B3_answers": "Brian, in the order: \"NO PERSONALITY.MD on live volume\"; \"Confirmed: tenant_id, user_id in personality table\""
+  },
+  "premises_corrected": [
+    "B3 Q3 / R3 'compileSkill must take the profile from the gateway's Postgres row': the profile already reaches every prompt from that row through the gateway (Gateway routes/ti-chat.js loadPersonality -> readPersonalityForUser; the '## User Personality Profile' block after the compiled skill). The compile's file read was a second path; repointing it would have injected the profile twice and broken C2. Ruled: delete the read.",
+    "B1 'If a stale PERSONALITY.md exists on the volume, this sync has been pushing it into Postgres on every deploy': it posted to /personality/write, whose handler writes only personality_tenant_legacy (the archive unread by sessions since Gateway 2.277.0), never the per-user personality row; and it returned before any request, logging nothing, when the file was absent, which Brian confirms it is live.",
+    "R8 'A write that would drop an existing section must not report no_change': met at source since Gateway 2.428.0 (no_change_superseded_by_merge with discarded, distinct from no_change_identical).",
+    "A2 'only possible if new sections append and updates to existing headings are dropped': 'Session position' is a protected section the session stamp computes (lib/personality-merge.js stampSessionPosition); 'Session count: 107' is preamble text the stamp does not touch. Two counters, not necessarily a merge drop. R7's correction still needs a replace.",
+    "R7 'written at replace or append_section': append_section cannot change an existing heading (it reports the heading superseded); the correction is a replace with base_revision.",
+    "B2's four readers: the derived search finds the file named in 21 code contexts on 13.68.0, including two writers B2 did not name (personality_write and POST /restore-personality), three exports (the startup sync, the WordPress backup after personality_write, the volume snapshot) and skill_consistency_audit; /restore-modules writes any key it is given, PERSONALITY.md included, without naming it."
+  ],
+  "r2": {
+    "script": "scripts/wo-2026-12-15-01-personality-reader-search.mjs",
+    "reports": [
+      "docs/R2-PERSONALITY-READERS-13.68.0.txt and .json (before; C5 fails by design)",
+      "docs/R2-PERSONALITY-READERS-13.69.0.txt and .json (after; C5 holds)"
+    ],
+    "summary_13_68_0": {
+      "hits": 104,
+      "files": 34,
+      "by_class": {
+        "history": 17,
+        "names_path": 5,
+        "comment": 21,
+        "reads_for_audit": 11,
+        "describes": 6,
+        "reads_for_export": 6,
+        "writes": 9,
+        "test": 23,
+        "lists_or_protects": 2,
+        "reads_for_prompt": 3,
+        "excludes": 1
+      },
+      "c5_holds": false
+    },
+    "summary_13_69_0": {
+      "hits": 164,
+      "files": 41,
+      "by_class": {
+        "history": 31,
+        "names_path": 5,
+        "test": 72,
+        "comment": 26,
+        "reads_for_audit": 10,
+        "describes": 15,
+        "reads_for_export": 1,
+        "lists_or_protects": 2,
+        "refuses": 1,
+        "excludes": 1
+      },
+      "c5_holds": true
+    },
+    "code_contexts_13_68_0": {
+      "names_path": [
+        "scripts/mandatory-load-gate.mjs::compileQueries",
+        "src/tools/module-files.js::modularPathsForAvaDir",
+        "src/tools/skill-modular.js::getModularPaths"
+      ],
+      "reads_for_audit": [
+        "scripts/wo-2026-12-14-01-ceiling-search.mjs::volumeCategory",
+        "scripts/wo-2026-12-14-02-residue-search.mjs::runResidueSearch",
+        "src/tools/module-consistency.js::checkE",
+        "src/tools/skill.js::handleSkillAudit"
+      ],
+      "describes": [
+        "scripts/wo-2026-12-14-06-tool-surface-search.mjs::(top level)",
+        "src/tools/hermes-admin-tools.js::(top level)",
+        "src/tools/module-file-tools.js::(top level)",
+        "src/tools/skill-modular.js::(top level)",
+        "src/tools/skill.js::(top level)"
+      ],
+      "reads_for_export": [
+        "src/routes/volume_snapshot.py::(top level)",
+        "src/server-http.js::dispatchToolCallCore",
+        "src/tools/skill-modular.js::(anonymous function at line 155)"
+      ],
+      "writes": [
+        "src/server-http.js::POST /restore-personality",
+        "src/tools/skill-modular.js::handlePersonalityWrite"
+      ],
+      "lists_or_protects": [
+        "src/tools/module-files.js::(top level)",
+        "src/utils/derivedIndexes.js::(top level)"
+      ],
+      "reads_for_prompt": [
+        "src/tools/skill-modular.js::compileSkill"
+      ],
+      "excludes": [
+        "src/utils/skillExport.js::(top level)"
+      ]
+    },
+    "code_contexts_13_69_0": {
+      "names_path": [
+        "scripts/mandatory-load-gate.mjs::compileQueries",
+        "src/tools/module-files.js::modularPathsForAvaDir",
+        "src/tools/skill-modular.js::getModularPaths"
+      ],
+      "reads_for_audit": [
+        "scripts/wo-2026-12-14-01-ceiling-search.mjs::volumeCategory",
+        "scripts/wo-2026-12-14-02-residue-search.mjs::runResidueSearch",
+        "src/tools/module-consistency.js::checkE",
+        "src/tools/skill.js::reportPersonalityFile",
+        "src/tools/skill.js::handleSkillAudit"
+      ],
+      "describes": [
+        "scripts/wo-2026-12-15-01-personality-reader-search.mjs::(top level)",
+        "src/tools/hermes-admin-tools.js::(top level)",
+        "src/tools/module-file-tools.js::(top level)",
+        "src/tools/skill-modular.js::(top level)",
+        "src/tools/skill-modular.js::handlePersonalityWrite",
+        "src/tools/skill.js::(top level)"
+      ],
+      "reads_for_export": [
+        "src/routes/volume_snapshot.py::(top level)"
+      ],
+      "lists_or_protects": [
+        "src/tools/module-files.js::(top level)",
+        "src/utils/derivedIndexes.js::(top level)"
+      ],
+      "refuses": [
+        "src/tools/skill-modular.js::handleModulesRestoreFromWp"
+      ],
+      "excludes": [
+        "src/utils/skillExport.js::(top level)"
+      ]
+    },
+    "volume": "The live volume's CORE.md and module bodies were not available here; run the script with --volume <ava dir> on the live volume to add them (prompt_text hits are text that points the model at the file)."
+  },
+  "r1_c4": {
+    "code": "The startup sync logged '[personality-sync] Startup sync OK|failed|error' only when the file existed; with the file absent it returned silently. Its target was personality_tenant_legacy.",
+    "logs": "NOT ESTABLISHED HERE: the connector logs were not available. Search them for '[personality-sync]'."
+  },
+  "c2": {
+    "live_shape": "Volume without PERSONALITY.md (the uploaded manifests, stub module files): 14 queries x full, standard, restricted, 13.68.0 against 13.69.0: 42 of 42 compiled texts (sha256) and loaded-id lists identical.",
+    "with_a_stale_file": "src/tests/wo-2026-12-02-04.test.js criterion 3: the 13.50.0 pins reproduce exactly when the personality block is put back after CORE, so the block is the only difference.",
+    "prompt": "The gateway's profile block is unchanged by both releases."
+  },
+  "c5": "The search on 13.69.0: no reads_for_prompt and no writes hit (C5 holds); the live volume has no file (Brian).",
+  "c6_r7": "NOT DONE HERE: needs a replace with base_revision on the live row and a read-back from the store.",
+  "personality_write": {
+    "store": "gateway per-user row via POST /ti-tools/profile-write (Gateway routes/ti-tools.js -> writePersonalityForUser)",
+    "identity": "resolveSessionIdentity(context, args)",
+    "env": "GATEWAY_URL or TS_TENANT_GATEWAY_URL, and GATEWAY_ADMIN_KEY (as profile_write_person)",
+    "file": "never read or written"
+  },
+  "deploy_order": "Either order with Gateway 2.438.0. The parent constraint holds: Gateway 2.436.0 or later in front of any connector from 13.66.0 on.",
+  "companion_release": "Gateway 2.438.0 (loadPersonality names its state)",
+  "changed_files": {
+    "added": [
+      "CHANGELOG-v13.69.0.md",
+      "DELIVERY-v13.69.0.json",
+      "docs/R2-PERSONALITY-READERS-13.68.0.json",
+      "docs/R2-PERSONALITY-READERS-13.68.0.txt",
+      "docs/R2-PERSONALITY-READERS-13.69.0.json",
+      "docs/R2-PERSONALITY-READERS-13.69.0.txt",
+      "scripts/verify-wo-2026-12-15-01-mutations.mjs",
+      "scripts/wo-2026-12-15-01-personality-reader-search.mjs",
+      "src/tests/wo-2026-12-15-01-search.test.js",
+      "src/tests/wo-2026-12-15-01.test.js"
+    ],
+    "modified": [
+      "package.json",
+      "scripts/verify-wo-2026-12-02-04-mutations.mjs",
+      "scripts/wo-2026-12-14-06-tool-surface-search.mjs",
+      "src/server-http.js",
+      "src/tests/always-load-census.test.js",
+      "src/tests/compile-occupancy.test.js",
+      "src/tests/helpers/compile-volume.js",
+      "src/tests/module-ledger.test.js",
+      "src/tests/skill-audit-personality.test.js",
+      "src/tests/store-write-discipline.test.js",
+      "src/tests/wo-2026-12-02-04.test.js",
+      "src/tests/wo-2026-12-14-06.test.js",
+      "src/tools/module-consistency.js",
+      "src/tools/skill-modular.js",
+      "src/tools/skill.js",
+      "src/tools/ti-tools-client.js"
+    ]
+  },
+  "full_suite": {
+    "runner": "node cc_suite.mjs <tree> <out.json> 2 (one process per test file), node v22.23.5",
+    "before": {
+      "artifact": "13.68.0 (this session's delivery)",
+      "files": 108,
+      "tests": 1794,
+      "pass": 1736,
+      "fail": 41,
+      "skipped": 17,
+      "cancelled": 0
+    },
+    "after": {
+      "artifact": "13.69.0",
+      "files": 110,
+      "tests": 1824,
+      "pass": 1766,
+      "fail": 41,
+      "skipped": 17,
+      "cancelled": 0
+    },
+    "net_new_failures": 0,
+    "executed_delta": "+30: src/tests/wo-2026-12-15-01.test.js +21 and src/tests/wo-2026-12-15-01-search.test.js +8 (all pass), src/tests/skill-audit-personality.test.js +1 (the canonical-mode case; 5 of 5). The other deliberately changed tests keep their counts and failure names: compile-occupancy 10/10, wo-2026-12-02-04 8/8, always-load-census 11/11, module-ledger 5 pass 2 fail and store-write-discipline 18 pass 1 fail (both baseline-red, same cases).",
+    "baseline_red_carried": "41 failures on 13.68.0, the same 41 by name on 13.69.0."
+  },
+  "mutation_runner": {
+    "this_order": "18/18 red, controls green",
+    "earlier_verifiers": "all 28 earlier verifiers identical to 13.68.0's runs (23 exit 0, 5 exit 1 on both), mutation by mutation",
+    "retargeted_p7": "verify-wo-2026-12-02-04 'a full compile's text changes' mutated the personality join, which this release removes; re-targeted to the module join. Red (9/9 on both releases)."
+  },
+  "queued_not_done": [
+    "R7 and C6: correct the live row (the 'Last updated' and 'Session count' preamble lines and the frozen-since-September flag) with a replace carrying base_revision, then read the row back from the store.",
+    "C4: search the connector logs for '[personality-sync]'.",
+    "The demotion marker and the token-ceiling log still say 'CORE, PERSONALITY and the self-check' take the fixed charge (src/tools/skill-occupancy.js demotionMarker; src/tools/skill-modular.js the protected-set log). The figure they print is right (CORE and the self-check); the wording is pinned by five tests and the live-check script and was not changed here.",
+    "A volume-snapshot restore can still write PERSONALITY.md back from an archive (src/routes/volume_snapshot.py); it was not among the four writers ruled on. Nothing reads such a file, and skill_audit reports it as stale.",
+    "backupPersonalFileToGateway read SKILL_BASE_DIR/PERSONALITY.md, not the tenant directory; moot now that nothing calls it for that file.",
+    "The WO-2026-12-14-02 residue search still counts PERSONALITY.md among compile inputs on a volume walk; it can only widen its report."
+  ],
+  "line_endings": "Edited files keep their endings (CRLF where they had them); new files LF.",
+  "found_and_fixed_during_build": [
+    "Brian's clarification arrived mid-build: personality_write was first built to refuse; rebuilt to write only the gateway's per-user row through the existing /ti-tools/profile-write.",
+    "The reader search first keyed a boot-time anonymous function as '(top level)', the same key as declarations, so on 13.68.0 the startup sync read as 'describes'. Anonymous functions outside any named range now carry their line; a mutation pins it.",
+    "The search counted its own reports under docs/ on each rerun; they are excluded from its walk.",
+    "The gateway records first named the profile block's builder 'buildSystemPrompt'; it is the POST /stream handler. Corrected."
+  ]
+}

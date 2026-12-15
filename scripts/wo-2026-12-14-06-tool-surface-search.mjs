@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * scripts/wo-2026-12-14-06-tool-surface-search.mjs   (claude-connector v13.68.0)
+ * scripts/wo-2026-12-14-06-tool-surface-search.mjs   (claude-connector v13.68.0; v13.69.0 readings)
  *
  * WORK-ORDER-2026-12-14-06 R1 and C1: a derived search over the connector's
  * whole tool registry, so the set of tools that touch the module tree is read
@@ -105,7 +105,9 @@ export const CLASSIFICATION = Object.freeze( {
   module_restore: { primary: 'mutates_modules', basis: 'src/tools/module-file-tools.js handleModuleRestore: restoreModuleFile moves a quarantined file back under modules/.' },
   dispatch_rule_add: { primary: 'mutates_modules', basis: 'src/tools/skill-modular.js handleDispatchRuleAdd: rewrites DISPATCH_RULES.json, which the compile reads (layer 0 mandatory rules).' },
   reference_write: { primary: 'mutates_modules', basis: 'src/tools/skill-content.js handleReferenceWrite: writes any .md/.txt/.json under references/, including references/manifest/*.json, which loadManifestFragments (src/tools/manifest-fragments.js) reads as module registrations.' },
-  personality_write: { primary: 'mutates_modules', basis: 'src/tools/skill-modular.js handlePersonalityWrite: rewrites PERSONALITY.md, which the compile reads into every prompt.' },
+  // personality_write was mutates_modules in 13.68.0 (it rewrote PERSONALITY.md,
+  // then a compile input). Retired in 13.69.0 (WORK-ORDER-2026-12-15-01): it
+  // writes nothing and the derivation no longer reaches the tree from it.
   module_read: { primary: 'reads_module_content', basis: 'src/tools/skill-content.js handleModuleRead: returns module bodies by path under modules/.' },
   skill_read: { primary: 'reads_module_content', basis: 'src/tools/skill.js handleSkillRead: returns SKILL.md, SKILL_PENDING.md, SKILL_ADDITIONS.md or an archived version, whole.' },
   skill_consistency_audit: { primary: 'reads_module_content', also: [ 'leaks_module_enumeration' ], basis: 'src/tools/module-consistency.js runConsistencyAudit: findings carry first_differing_line (body text) and every registered id and path.' },

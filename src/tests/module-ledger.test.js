@@ -92,9 +92,15 @@ describe( 'H-3 module write audit ledger', () => {
     assert.equal( skill[ 0 ].after_sha256, sha( '# Skill v2\n' ) );
     assert.equal( skill[ 0 ].reason, 'tighten' );
 
+    // v13.69.0 (WORK-ORDER-2026-12-15-01): personality_write writes only the
+    // gateway's Postgres row. With no gateway configured here it writes
+    // nothing, and it never touches PERSONALITY.md, so nothing is ledgered.
+    const personalityBefore = readFileSync( join( AVA, 'PERSONALITY.md' ), 'utf8' );
     const pw = await SM.handlePersonalityWrite( { observation: 'Notices pauses.', observation_label: 'On pauses' } );
-    assert.notEqual( pw.isError, true, pw.content[ 0 ].text );
-    assert.equal( L.readLedgerFor( 'ava/PERSONALITY.md', 1 )[ 0 ].tool, 'personality_write' );
+    assert.equal( pw.isError, true );
+    assert.equal( JSON.parse( pw.content[ 0 ].text ).store, 'gateway_postgres' );
+    assert.equal( readFileSync( join( AVA, 'PERSONALITY.md' ), 'utf8' ), personalityBefore );
+    assert.equal( L.readLedgerFor( 'ava/PERSONALITY.md', 5 ).filter( ( e ) => e.tool === 'personality_write' ).length, 0 );
 
     // dispatch_rule_add validates module_to_add against the static MANIFEST.json
     // (the dispatch layer is frozen, so the test seeds the manifest rather than

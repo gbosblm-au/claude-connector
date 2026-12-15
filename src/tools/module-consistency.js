@@ -435,8 +435,13 @@ export function checkE(snapshot, resolutions) {
     + `with CORE.md (${coreBytes} bytes) the always-injected total is ${totalBytes} bytes, about ${totalTokens} estimated tokens `
     + `(${TOKEN_ESTIMATOR.formula}).`;
   const also = [];
+  // v13.69.0 (WORK-ORDER-2026-12-15-01 R3): the compile no longer reads
+  // PERSONALITY.md, so it is not injected and is not listed here. A file left
+  // on the volume is reported apart, as stale.
   const personality = join(snapshot.paths.avaDir, 'PERSONALITY.md');
-  if (existsSync(personality)) also.push({ name: 'PERSONALITY.md', bytes: statSync(personality).size, why: 'injected after CORE on every compile when present' });
+  const stalePersonality = existsSync(personality)
+    ? { name: 'PERSONALITY.md', bytes: statSync(personality).size, stale: true, why: 'on the volume but read by nothing since v13.69.0; the profile is the gateway\'s per-user Postgres row' }
+    : null;
   const selfCheck = resolutions.find((r) => r.id === 'meta-self-check');
   if (selfCheck && selfCheck.resolved_path_absolute && !selfCheck.always_load) {
     also.push({ name: 'meta-self-check', path: selfCheck.resolved_path, bytes: statSync(selfCheck.resolved_path_absolute).size, why: 'appended last on every compile' });
@@ -460,6 +465,7 @@ export function checkE(snapshot, resolutions) {
     modules: items,
     unmeasured,
     also_always_injected_not_in_aggregate: also,
+    ...(stalePersonality ? { stale_personality_file: stalePersonality } : {}),
   };
 }
 

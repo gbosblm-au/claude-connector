@@ -35,8 +35,12 @@ const UNHOIST = [
 const MUTATIONS = [
   { claim: 'D1', name: 'the declaration goes back below the filter (restricted)', pattern: 'criterion 1', edits: UNHOIST },
   { claim: 'D1', name: 'the declaration goes back below the filter (standard)', pattern: 'criterion 2', edits: UNHOIST },
+  // CHANGED (13.69.0, WORK-ORDER-2026-12-15-01 R3, P7): the personality join
+  // this mutated is gone (the compile no longer reads PERSONALITY.md), so it
+  // had nothing left to change. Re-targeted to the module join, which every
+  // criterion-3 query's text carries.
   { claim: 'D1', name: 'a full compile\'s text changes', pattern: 'criterion 3',
-    edits: [ { file: SM, find: "    ? [core, '\\n\\n' + personalityContent]", replace: "    ? [core, '\\n' + personalityContent]" } ] },
+    edits: [ { file: SM, find: "      parts.push('\\n\\n' + content);", replace: "      parts.push('\\n' + content);" } ] },
   // CHANGED (13.60.0, WORK-ORDER-2026-12-14-01 R1): until 13.59.0 this mutation
   // deleted the tag-web merge, which changed the selection. 13.60.0 removes that
   // merge by design (tag web never creates a candidate), so the mutation that

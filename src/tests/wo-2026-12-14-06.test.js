@@ -83,10 +83,13 @@ describe( 'the search on this tree', () => {
     assert.ok( r.tools.some( ( t ) => t.tool === 'memory_write' && t.registered_by === 'MEMORY_TOOL_NAMES' ) );
   } );
 
+  // v13.69.0 (WORK-ORDER-2026-12-15-01): personality_write is retired and
+  // writes nothing, so the derivation classifies it none; nine remain.
   test( 'the ten mutation tools', () => {
     const got = r.tools.filter( ( t ) => t.classification === 'mutates_modules' ).map( ( t ) => t.tool ).sort();
-    assert.deepEqual( got, [ 'dispatch_rule_add', 'module_delete', 'module_restore', 'module_write', 'personality_write', 'reference_write',
+    assert.deepEqual( got, [ 'dispatch_rule_add', 'module_delete', 'module_restore', 'module_write', 'reference_write',
       'skill_merge_additions', 'skill_rollback', 'skill_write', 'skill_write_addition' ] );
+    assert.equal( r.tools.find( ( t ) => t.tool === 'personality_write' ).classification, 'none' );
   } );
 
   test( 'the content readers, with the three already filtered marked', () => {

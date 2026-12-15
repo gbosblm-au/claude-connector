@@ -1,0 +1,1337 @@
+{
+  "root": "claude-connector 13.69.0",
+  "readings": "13.69.0",
+  "volume": null,
+  "summary": {
+    "hits": 164,
+    "files": 41,
+    "by_class": {
+      "history": 31,
+      "names_path": 5,
+      "test": 72,
+      "comment": 26,
+      "reads_for_audit": 10,
+      "describes": 15,
+      "reads_for_export": 1,
+      "lists_or_protects": 2,
+      "refuses": 1,
+      "excludes": 1
+    },
+    "c5_holds": true
+  },
+  "problems": [],
+  "hits": [
+    {
+      "file": "CHANGELOG-v11.1.0.md",
+      "line": 14,
+      "match": "PERSONALITY.md",
+      "context": "(top level)",
+      "class": "history",
+      "basis": "release history or documentation"
+    },
+    {
+      "file": "CHANGELOG-v11.1.0.md",
+      "line": 19,
+      "match": "PERSONALITY.md",
+      "context": "(top level)",
+      "class": "history",
+      "basis": "release history or documentation"
+    },
+    {
+      "file": "CHANGELOG-v12.22.0.md",
+      "line": 48,
+      "match": "PERSONALITY.md",
+      "context": "(top level)",
+      "class": "history",
+      "basis": "release history or documentation"
+    },
+    {
+      "file": "CHANGELOG-v13.38.0.md",
+      "line": 77,
+      "match": "PERSONALITY.md",
+      "context": "(top level)",
+      "class": "history",
+      "basis": "release history or documentation"
+    },
+    {
+      "file": "CHANGELOG-v13.38.0.md",
+      "line": 112,
+      "match": "PERSONALITY.md",
+      "context": "(top level)",
+      "class": "history",
+      "basis": "release history or documentation"
+    },
+    {
+      "file": "CHANGELOG-v13.62.0.md",
+      "line": 165,
+      "match": "PERSONALITY.md",
+      "context": "(top level)",
+      "class": "history",
+      "basis": "release history or documentation"
+    },
+    {
+      "file": "CHANGELOG-v13.62.0.md",
+      "line": 169,
+      "match": "PERSONALITY.md",
+      "context": "(top level)",
+      "class": "history",
+      "basis": "release history or documentation"
+    },
+    {
+      "file": "CHANGELOG-v13.68.0.md",
+      "line": 81,
+      "match": "PERSONALITY.md",
+      "context": "(top level)",
+      "class": "history",
+      "basis": "release history or documentation"
+    },
+    {
+      "file": "CHANGELOG-v13.69.0.md",
+      "line": 15,
+      "match": "PERSONALITY.md",
+      "context": "(top level)",
+      "class": "history",
+      "basis": "release history or documentation"
+    },
+    {
+      "file": "CHANGELOG-v13.69.0.md",
+      "line": 23,
+      "match": "PERSONALITY.md",
+      "context": "(top level)",
+      "class": "history",
+      "basis": "release history or documentation"
+    },
+    {
+      "file": "CHANGELOG-v13.69.0.md",
+      "line": 51,
+      "match": "PERSONALITY.md",
+      "context": "(top level)",
+      "class": "history",
+      "basis": "release history or documentation"
+    },
+    {
+      "file": "CHANGELOG-v13.69.0.md",
+      "line": 56,
+      "match": "PERSONALITY.md",
+      "context": "(top level)",
+      "class": "history",
+      "basis": "release history or documentation"
+    },
+    {
+      "file": "CHANGELOG-v13.69.0.md",
+      "line": 58,
+      "match": "PERSONALITY.md",
+      "context": "(top level)",
+      "class": "history",
+      "basis": "release history or documentation"
+    },
+    {
+      "file": "CHANGELOG-v13.69.0.md",
+      "line": 100,
+      "match": "PERSONALITY.md",
+      "context": "(top level)",
+      "class": "history",
+      "basis": "release history or documentation"
+    },
+    {
+      "file": "CHANGELOG-v13.69.0.md",
+      "line": 112,
+      "match": "personality_file",
+      "context": "(top level)",
+      "class": "history",
+      "basis": "release history or documentation"
+    },
+    {
+      "file": "DELIVERY-v13.39.0.json",
+      "line": 71,
+      "match": "PERSONALITY.md",
+      "context": "(top level)",
+      "class": "history",
+      "basis": "release history or documentation"
+    },
+    {
+      "file": "DELIVERY-v13.39.0.json",
+      "line": 74,
+      "match": "PERSONALITY.md",
+      "context": "(top level)",
+      "class": "history",
+      "basis": "release history or documentation"
+    },
+    {
+      "file": "DELIVERY-v13.68.0.json",
+      "line": 144,
+      "match": "PERSONALITY.md",
+      "context": "(top level)",
+      "class": "history",
+      "basis": "release history or documentation"
+    },
+    {
+      "file": "DELIVERY-v13.68.0.json",
+      "line": 468,
+      "match": "PERSONALITY.md",
+      "context": "(top level)",
+      "class": "history",
+      "basis": "release history or documentation"
+    },
+    {
+      "file": "DELIVERY-v13.69.0.json",
+      "line": 13,
+      "match": "PERSONALITY.MD",
+      "context": "(top level)",
+      "class": "history",
+      "basis": "release history or documentation"
+    },
+    {
+      "file": "DELIVERY-v13.69.0.json",
+      "line": 17,
+      "match": "PERSONALITY.md",
+      "context": "(top level)",
+      "class": "history",
+      "basis": "release history or documentation"
+    },
+    {
+      "file": "DELIVERY-v13.69.0.json",
+      "line": 21,
+      "match": "PERSONALITY.md",
+      "context": "(top level)",
+      "class": "history",
+      "basis": "release history or documentation"
+    },
+    {
+      "file": "DELIVERY-v13.69.0.json",
+      "line": 145,
+      "match": "PERSONALITY.md",
+      "context": "(top level)",
+      "class": "history",
+      "basis": "release history or documentation"
+    },
+    {
+      "file": "DELIVERY-v13.69.0.json",
+      "line": 166,
+      "match": "PERSONALITY.md",
+      "context": "(top level)",
+      "class": "history",
+      "basis": "release history or documentation"
+    },
+    {
+      "file": "DELIVERY-v13.69.0.json",
+      "line": 167,
+      "match": "PERSONALITY.md",
+      "context": "(top level)",
+      "class": "history",
+      "basis": "release history or documentation"
+    },
+    {
+      "file": "DELIVERY-v13.69.0.json",
+      "line": 168,
+      "match": "PERSONALITY.md",
+      "context": "(top level)",
+      "class": "history",
+      "basis": "release history or documentation"
+    },
+    {
+      "file": "DEPLOYMENT_INSTRUCTIONS_v12.0.0.md",
+      "line": 69,
+      "match": "PERSONALITY.md",
+      "context": "(top level)",
+      "class": "history",
+      "basis": "release history or documentation"
+    },
+    {
+      "file": "DEPLOYMENT_INSTRUCTIONS_v12.0.0.md",
+      "line": 72,
+      "match": "PERSONALITY.md",
+      "context": "(top level)",
+      "class": "history",
+      "basis": "release history or documentation"
+    },
+    {
+      "file": "DEPLOYMENT_INSTRUCTIONS_v12.0.0.md",
+      "line": 205,
+      "match": "PERSONALITY.md",
+      "context": "(top level)",
+      "class": "history",
+      "basis": "release history or documentation"
+    },
+    {
+      "file": "DEPLOYMENT_INSTRUCTIONS_v12.0.0.md",
+      "line": 217,
+      "match": "PERSONALITY.md",
+      "context": "(top level)",
+      "class": "history",
+      "basis": "release history or documentation"
+    },
+    {
+      "file": "docs/R1-TOOL-SURFACE-13.68.0.json",
+      "line": 1990,
+      "match": "PERSONALITY.md",
+      "context": "(top level)",
+      "class": "history",
+      "basis": "release history or documentation"
+    },
+    {
+      "file": "scripts/mandatory-load-gate.mjs",
+      "line": 166,
+      "match": "PERSONALITY.md",
+      "context": "compileQueries",
+      "class": "names_path",
+      "basis": "writes a scratch PERSONALITY.md into the gate's own mkdtemp fixture volume, never a live one; the compile no longer reads it"
+    },
+    {
+      "file": "scripts/verify-wo-2026-12-02-04-mutations.mjs",
+      "line": 39,
+      "match": "PERSONALITY.md",
+      "context": "(top level)",
+      "class": "test",
+      "basis": "test, fixture or mutation verifier"
+    },
+    {
+      "file": "scripts/verify-wo-2026-12-15-01-mutations.mjs",
+      "line": 34,
+      "match": "personalityFile",
+      "context": "(top level)",
+      "class": "test",
+      "basis": "test, fixture or mutation verifier"
+    },
+    {
+      "file": "scripts/verify-wo-2026-12-15-01-mutations.mjs",
+      "line": 34,
+      "match": "personalityFile",
+      "context": "(top level)",
+      "class": "test",
+      "basis": "test, fixture or mutation verifier"
+    },
+    {
+      "file": "scripts/verify-wo-2026-12-15-01-mutations.mjs",
+      "line": 37,
+      "match": "personalityFile",
+      "context": "(top level)",
+      "class": "test",
+      "basis": "test, fixture or mutation verifier"
+    },
+    {
+      "file": "scripts/verify-wo-2026-12-15-01-mutations.mjs",
+      "line": 37,
+      "match": "personalityFile",
+      "context": "(top level)",
+      "class": "test",
+      "basis": "test, fixture or mutation verifier"
+    },
+    {
+      "file": "scripts/verify-wo-2026-12-15-01-mutations.mjs",
+      "line": 40,
+      "match": "personalityFile",
+      "context": "(top level)",
+      "class": "test",
+      "basis": "test, fixture or mutation verifier"
+    },
+    {
+      "file": "scripts/verify-wo-2026-12-15-01-mutations.mjs",
+      "line": 56,
+      "match": "PERSONALITY.md",
+      "context": "(top level)",
+      "class": "test",
+      "basis": "test, fixture or mutation verifier"
+    },
+    {
+      "file": "scripts/verify-wo-2026-12-15-01-mutations.mjs",
+      "line": 57,
+      "match": "personality.md",
+      "context": "(top level)",
+      "class": "test",
+      "basis": "test, fixture or mutation verifier"
+    },
+    {
+      "file": "scripts/verify-wo-2026-12-15-01-mutations.mjs",
+      "line": 57,
+      "match": "personality.md",
+      "context": "(top level)",
+      "class": "test",
+      "basis": "test, fixture or mutation verifier"
+    },
+    {
+      "file": "scripts/verify-wo-2026-12-15-01-mutations.mjs",
+      "line": 60,
+      "match": "PERSONALITY.md",
+      "context": "(top level)",
+      "class": "test",
+      "basis": "test, fixture or mutation verifier"
+    },
+    {
+      "file": "scripts/verify-wo-2026-12-15-01-mutations.mjs",
+      "line": 63,
+      "match": "PERSONALITY.md",
+      "context": "(top level)",
+      "class": "test",
+      "basis": "test, fixture or mutation verifier"
+    },
+    {
+      "file": "scripts/verify-wo-2026-12-15-01-mutations.mjs",
+      "line": 66,
+      "match": "PERSONALITY.md",
+      "context": "(top level)",
+      "class": "test",
+      "basis": "test, fixture or mutation verifier"
+    },
+    {
+      "file": "scripts/verify-wo-2026-12-15-01-mutations.mjs",
+      "line": 66,
+      "match": "PERSONALITY.md",
+      "context": "(top level)",
+      "class": "test",
+      "basis": "test, fixture or mutation verifier"
+    },
+    {
+      "file": "scripts/wo-2026-12-14-01-ceiling-search.mjs",
+      "line": 14,
+      "match": "PERSONALITY.md",
+      "context": "(top level)",
+      "class": "comment",
+      "basis": "prose in a comment"
+    },
+    {
+      "file": "scripts/wo-2026-12-14-01-ceiling-search.mjs",
+      "line": 163,
+      "match": "PERSONALITY.md",
+      "context": "volumeCategory",
+      "class": "reads_for_audit",
+      "basis": "the ceiling search labels the file when it walks a volume"
+    },
+    {
+      "file": "scripts/wo-2026-12-14-02-residue-search.mjs",
+      "line": 8,
+      "match": "PERSONALITY.md",
+      "context": "(top level)",
+      "class": "comment",
+      "basis": "prose in a comment"
+    },
+    {
+      "file": "scripts/wo-2026-12-14-02-residue-search.mjs",
+      "line": 17,
+      "match": "PERSONALITY.md",
+      "context": "(top level)",
+      "class": "comment",
+      "basis": "prose in a comment"
+    },
+    {
+      "file": "scripts/wo-2026-12-14-02-residue-search.mjs",
+      "line": 111,
+      "match": "PERSONALITY.md",
+      "context": "runResidueSearch",
+      "class": "reads_for_audit",
+      "basis": "the WO-2026-12-14-02 residue search counts the file among compile inputs when it walks a volume; from 13.69.0 that over-includes it, which can only widen its report"
+    },
+    {
+      "file": "scripts/wo-2026-12-14-02-residue-search.mjs",
+      "line": 116,
+      "match": "PERSONALITY.md",
+      "context": "runResidueSearch",
+      "class": "reads_for_audit",
+      "basis": "the WO-2026-12-14-02 residue search counts the file among compile inputs when it walks a volume; from 13.69.0 that over-includes it, which can only widen its report"
+    },
+    {
+      "file": "scripts/wo-2026-12-14-02-residue-search.mjs",
+      "line": 152,
+      "match": "PERSONALITY.md",
+      "context": "runResidueSearch",
+      "class": "reads_for_audit",
+      "basis": "the WO-2026-12-14-02 residue search counts the file among compile inputs when it walks a volume; from 13.69.0 that over-includes it, which can only widen its report"
+    },
+    {
+      "file": "scripts/wo-2026-12-14-06-tool-surface-search.mjs",
+      "line": 19,
+      "match": "PERSONALITY.md",
+      "context": "(top level)",
+      "class": "comment",
+      "basis": "prose in a comment"
+    },
+    {
+      "file": "scripts/wo-2026-12-14-06-tool-surface-search.mjs",
+      "line": 108,
+      "match": "PERSONALITY.md",
+      "context": "(top level)",
+      "class": "comment",
+      "basis": "prose in a comment"
+    },
+    {
+      "file": "scripts/wo-2026-12-15-01-personality-reader-search.mjs",
+      "line": 5,
+      "match": "PERSONALITY.md",
+      "context": "(top level)",
+      "class": "comment",
+      "basis": "prose in a comment"
+    },
+    {
+      "file": "scripts/wo-2026-12-15-01-personality-reader-search.mjs",
+      "line": 15,
+      "match": "PERSONALITY.md",
+      "context": "(top level)",
+      "class": "comment",
+      "basis": "prose in a comment"
+    },
+    {
+      "file": "scripts/wo-2026-12-15-01-personality-reader-search.mjs",
+      "line": 20,
+      "match": "personalityFile",
+      "context": "(top level)",
+      "class": "comment",
+      "basis": "prose in a comment"
+    },
+    {
+      "file": "scripts/wo-2026-12-15-01-personality-reader-search.mjs",
+      "line": 21,
+      "match": "personality_file",
+      "context": "(top level)",
+      "class": "comment",
+      "basis": "prose in a comment"
+    },
+    {
+      "file": "scripts/wo-2026-12-15-01-personality-reader-search.mjs",
+      "line": 81,
+      "match": "PERSONALITY.md",
+      "context": "(top level)",
+      "class": "describes",
+      "basis": "this search's own patterns"
+    },
+    {
+      "file": "scripts/wo-2026-12-15-01-personality-reader-search.mjs",
+      "line": 84,
+      "match": "PERSONALITY.md",
+      "context": "(top level)",
+      "class": "describes",
+      "basis": "this search's own patterns"
+    },
+    {
+      "file": "scripts/wo-2026-12-15-01-personality-reader-search.mjs",
+      "line": 86,
+      "match": "PERSONALITY.md",
+      "context": "(top level)",
+      "class": "describes",
+      "basis": "this search's own patterns"
+    },
+    {
+      "file": "scripts/wo-2026-12-15-01-personality-reader-search.mjs",
+      "line": 88,
+      "match": "personality_file",
+      "context": "(top level)",
+      "class": "describes",
+      "basis": "this search's own patterns"
+    },
+    {
+      "file": "scripts/wo-2026-12-15-01-personality-reader-search.mjs",
+      "line": 96,
+      "match": "PERSONALITY.md",
+      "context": "(top level)",
+      "class": "describes",
+      "basis": "this search's own patterns"
+    },
+    {
+      "file": "scripts/wo-2026-12-15-01-personality-reader-search.mjs",
+      "line": 108,
+      "match": "PERSONALITY.md",
+      "context": "(top level)",
+      "class": "describes",
+      "basis": "this search's own patterns"
+    },
+    {
+      "file": "scripts/wo-2026-12-15-01-personality-reader-search.mjs",
+      "line": 113,
+      "match": "PERSONALITY.md",
+      "context": "(top level)",
+      "class": "describes",
+      "basis": "this search's own patterns"
+    },
+    {
+      "file": "scripts/wo-2026-12-15-01-personality-reader-search.mjs",
+      "line": 116,
+      "match": "PERSONALITY.md",
+      "context": "(top level)",
+      "class": "describes",
+      "basis": "this search's own patterns"
+    },
+    {
+      "file": "src/routes/volume-snapshot.js",
+      "line": 463,
+      "match": "PERSONALITY.md",
+      "context": "registerVolumeSnapshotRoutes",
+      "class": "comment",
+      "basis": "prose in a comment"
+    },
+    {
+      "file": "src/routes/volume_snapshot.py",
+      "line": 94,
+      "match": "PERSONALITY.md",
+      "context": "(top level)",
+      "class": "reads_for_export",
+      "basis": "PERSONAL_BASENAMES: a volume snapshot archives the file unless exclude_personal is set, and a restore of such an archive writes it back"
+    },
+    {
+      "file": "src/server-http.js",
+      "line": 769,
+      "match": "PERSONALITY.md",
+      "context": "(top level)",
+      "class": "comment",
+      "basis": "prose in a comment"
+    },
+    {
+      "file": "src/server-http.js",
+      "line": 3339,
+      "match": "PERSONALITY.md",
+      "context": "(top level)",
+      "class": "comment",
+      "basis": "prose in a comment"
+    },
+    {
+      "file": "src/tests/always-load-census.test.js",
+      "line": 22,
+      "match": "PERSONALITY.md",
+      "context": "(top level)",
+      "class": "test",
+      "basis": "test, fixture or mutation verifier"
+    },
+    {
+      "file": "src/tests/always-load-census.test.js",
+      "line": 226,
+      "match": "PERSONALITY.md",
+      "context": "(anonymous function at line 190)",
+      "class": "test",
+      "basis": "test, fixture or mutation verifier"
+    },
+    {
+      "file": "src/tests/compile-occupancy.test.js",
+      "line": 65,
+      "match": "PERSONALITY.md",
+      "context": "(anonymous function at line 49)",
+      "class": "test",
+      "basis": "test, fixture or mutation verifier"
+    },
+    {
+      "file": "src/tests/helpers/compile-volume.js",
+      "line": 23,
+      "match": "PERSONALITY.md",
+      "context": "(top level)",
+      "class": "test",
+      "basis": "test, fixture or mutation verifier"
+    },
+    {
+      "file": "src/tests/helpers/compile-volume.js",
+      "line": 72,
+      "match": "PERSONALITY.md",
+      "context": "(top level)",
+      "class": "test",
+      "basis": "test, fixture or mutation verifier"
+    },
+    {
+      "file": "src/tests/module-ledger.test.js",
+      "line": 7,
+      "match": "PERSONALITY.md",
+      "context": "(top level)",
+      "class": "test",
+      "basis": "test, fixture or mutation verifier"
+    },
+    {
+      "file": "src/tests/module-ledger.test.js",
+      "line": 46,
+      "match": "PERSONALITY.md",
+      "context": "(anonymous function at line 41)",
+      "class": "test",
+      "basis": "test, fixture or mutation verifier"
+    },
+    {
+      "file": "src/tests/module-ledger.test.js",
+      "line": 87,
+      "match": "PERSONALITY.md",
+      "context": "(anonymous function at line 41)",
+      "class": "test",
+      "basis": "test, fixture or mutation verifier"
+    },
+    {
+      "file": "src/tests/module-ledger.test.js",
+      "line": 97,
+      "match": "PERSONALITY.md",
+      "context": "(anonymous function at line 41)",
+      "class": "test",
+      "basis": "test, fixture or mutation verifier"
+    },
+    {
+      "file": "src/tests/module-ledger.test.js",
+      "line": 98,
+      "match": "PERSONALITY.md",
+      "context": "(anonymous function at line 41)",
+      "class": "test",
+      "basis": "test, fixture or mutation verifier"
+    },
+    {
+      "file": "src/tests/module-ledger.test.js",
+      "line": 102,
+      "match": "PERSONALITY.md",
+      "context": "(anonymous function at line 41)",
+      "class": "test",
+      "basis": "test, fixture or mutation verifier"
+    },
+    {
+      "file": "src/tests/module-ledger.test.js",
+      "line": 103,
+      "match": "PERSONALITY.md",
+      "context": "(anonymous function at line 41)",
+      "class": "test",
+      "basis": "test, fixture or mutation verifier"
+    },
+    {
+      "file": "src/tests/skill-audit-personality.test.js",
+      "line": 6,
+      "match": "PERSONALITY.md",
+      "context": "(top level)",
+      "class": "test",
+      "basis": "test, fixture or mutation verifier"
+    },
+    {
+      "file": "src/tests/skill-audit-personality.test.js",
+      "line": 28,
+      "match": "PERSONALITY.md",
+      "context": "(top level)",
+      "class": "test",
+      "basis": "test, fixture or mutation verifier"
+    },
+    {
+      "file": "src/tests/skill-audit-personality.test.js",
+      "line": 38,
+      "match": "PERSONALITY.md",
+      "context": "volume",
+      "class": "test",
+      "basis": "test, fixture or mutation verifier"
+    },
+    {
+      "file": "src/tests/skill-audit-personality.test.js",
+      "line": 64,
+      "match": "personality_file",
+      "context": "(anonymous function at line 55)",
+      "class": "test",
+      "basis": "test, fixture or mutation verifier"
+    },
+    {
+      "file": "src/tests/skill-audit-personality.test.js",
+      "line": 68,
+      "match": "PERSONALITY.md",
+      "context": "(top level)",
+      "class": "test",
+      "basis": "test, fixture or mutation verifier"
+    },
+    {
+      "file": "src/tests/skill-audit-personality.test.js",
+      "line": 73,
+      "match": "PERSONALITY.md",
+      "context": "(anonymous function at line 68)",
+      "class": "test",
+      "basis": "test, fixture or mutation verifier"
+    },
+    {
+      "file": "src/tests/skill-audit-personality.test.js",
+      "line": 74,
+      "match": "PERSONALITY.md",
+      "context": "(anonymous function at line 68)",
+      "class": "test",
+      "basis": "test, fixture or mutation verifier"
+    },
+    {
+      "file": "src/tests/skill-audit-personality.test.js",
+      "line": 80,
+      "match": "personality_file",
+      "context": "(anonymous function at line 68)",
+      "class": "test",
+      "basis": "test, fixture or mutation verifier"
+    },
+    {
+      "file": "src/tests/skill-audit-personality.test.js",
+      "line": 84,
+      "match": "PERSONALITY.md",
+      "context": "(top level)",
+      "class": "test",
+      "basis": "test, fixture or mutation verifier"
+    },
+    {
+      "file": "src/tests/skill-audit-personality.test.js",
+      "line": 92,
+      "match": "personality_file",
+      "context": "(anonymous function at line 84)",
+      "class": "test",
+      "basis": "test, fixture or mutation verifier"
+    },
+    {
+      "file": "src/tests/skill-audit-personality.test.js",
+      "line": 96,
+      "match": "personality_file",
+      "context": "(anonymous function at line 84)",
+      "class": "test",
+      "basis": "test, fixture or mutation verifier"
+    },
+    {
+      "file": "src/tests/skill-export-client.test.js",
+      "line": 32,
+      "match": "PERSONALITY.md",
+      "context": "(anonymous function at line 26)",
+      "class": "test",
+      "basis": "test, fixture or mutation verifier"
+    },
+    {
+      "file": "src/tests/skill-export-client.test.js",
+      "line": 39,
+      "match": "PERSONALITY.md",
+      "context": "(anonymous function at line 26)",
+      "class": "test",
+      "basis": "test, fixture or mutation verifier"
+    },
+    {
+      "file": "src/tests/store-write-discipline.test.js",
+      "line": 248,
+      "match": "PERSONALITY.md",
+      "context": "(top level)",
+      "class": "test",
+      "basis": "test, fixture or mutation verifier"
+    },
+    {
+      "file": "src/tests/wo-2026-12-02-04.test.js",
+      "line": 31,
+      "match": "PERSONALITY.md",
+      "context": "buildVolume",
+      "class": "test",
+      "basis": "test, fixture or mutation verifier"
+    },
+    {
+      "file": "src/tests/wo-2026-12-02-04.test.js",
+      "line": 136,
+      "match": "PERSONALITY.md",
+      "context": "(anonymous function at line 107)",
+      "class": "test",
+      "basis": "test, fixture or mutation verifier"
+    },
+    {
+      "file": "src/tests/wo-2026-12-15-01-search.test.js",
+      "line": 4,
+      "match": "PERSONALITY.md",
+      "context": "(top level)",
+      "class": "test",
+      "basis": "test, fixture or mutation verifier"
+    },
+    {
+      "file": "src/tests/wo-2026-12-15-01-search.test.js",
+      "line": 64,
+      "match": "PERSONALITY.md",
+      "context": "(anonymous function at line 61)",
+      "class": "test",
+      "basis": "test, fixture or mutation verifier"
+    },
+    {
+      "file": "src/tests/wo-2026-12-15-01-search.test.js",
+      "line": 65,
+      "match": "PERSONALITY.md",
+      "context": "(anonymous function at line 61)",
+      "class": "test",
+      "basis": "test, fixture or mutation verifier"
+    },
+    {
+      "file": "src/tests/wo-2026-12-15-01-search.test.js",
+      "line": 66,
+      "match": "PERSONALITY.md",
+      "context": "(anonymous function at line 61)",
+      "class": "test",
+      "basis": "test, fixture or mutation verifier"
+    },
+    {
+      "file": "src/tests/wo-2026-12-15-01-search.test.js",
+      "line": 67,
+      "match": "PERSONALITY.md",
+      "context": "(anonymous function at line 61)",
+      "class": "test",
+      "basis": "test, fixture or mutation verifier"
+    },
+    {
+      "file": "src/tests/wo-2026-12-15-01-search.test.js",
+      "line": 68,
+      "match": "PERSONALITY.md",
+      "context": "(anonymous function at line 61)",
+      "class": "test",
+      "basis": "test, fixture or mutation verifier"
+    },
+    {
+      "file": "src/tests/wo-2026-12-15-01-search.test.js",
+      "line": 70,
+      "match": "PERSONALITY.md",
+      "context": "(anonymous function at line 61)",
+      "class": "test",
+      "basis": "test, fixture or mutation verifier"
+    },
+    {
+      "file": "src/tests/wo-2026-12-15-01-search.test.js",
+      "line": 71,
+      "match": "PERSONALITY.md",
+      "context": "(anonymous function at line 61)",
+      "class": "test",
+      "basis": "test, fixture or mutation verifier"
+    },
+    {
+      "file": "src/tests/wo-2026-12-15-01-search.test.js",
+      "line": 72,
+      "match": "PERSONALITY.md",
+      "context": "(anonymous function at line 61)",
+      "class": "test",
+      "basis": "test, fixture or mutation verifier"
+    },
+    {
+      "file": "src/tests/wo-2026-12-15-01-search.test.js",
+      "line": 72,
+      "match": "PERSONALITY.md",
+      "context": "(anonymous function at line 61)",
+      "class": "test",
+      "basis": "test, fixture or mutation verifier"
+    },
+    {
+      "file": "src/tests/wo-2026-12-15-01-search.test.js",
+      "line": 74,
+      "match": "PERSONALITY.md",
+      "context": "(anonymous function at line 61)",
+      "class": "test",
+      "basis": "test, fixture or mutation verifier"
+    },
+    {
+      "file": "src/tests/wo-2026-12-15-01-search.test.js",
+      "line": 74,
+      "match": "personality.md",
+      "context": "(anonymous function at line 61)",
+      "class": "test",
+      "basis": "test, fixture or mutation verifier"
+    },
+    {
+      "file": "src/tests/wo-2026-12-15-01-search.test.js",
+      "line": 74,
+      "match": "PERSONALITY.md",
+      "context": "(anonymous function at line 61)",
+      "class": "test",
+      "basis": "test, fixture or mutation verifier"
+    },
+    {
+      "file": "src/tests/wo-2026-12-15-01-search.test.js",
+      "line": 103,
+      "match": "personalityFile",
+      "context": "(anonymous function at line 61)",
+      "class": "test",
+      "basis": "test, fixture or mutation verifier"
+    },
+    {
+      "file": "src/tests/wo-2026-12-15-01.test.js",
+      "line": 8,
+      "match": "PERSONALITY.md",
+      "context": "(top level)",
+      "class": "test",
+      "basis": "test, fixture or mutation verifier"
+    },
+    {
+      "file": "src/tests/wo-2026-12-15-01.test.js",
+      "line": 13,
+      "match": "PERSONALITY.md",
+      "context": "(top level)",
+      "class": "test",
+      "basis": "test, fixture or mutation verifier"
+    },
+    {
+      "file": "src/tests/wo-2026-12-15-01.test.js",
+      "line": 15,
+      "match": "PERSONALITY.md",
+      "context": "(top level)",
+      "class": "test",
+      "basis": "test, fixture or mutation verifier"
+    },
+    {
+      "file": "src/tests/wo-2026-12-15-01.test.js",
+      "line": 29,
+      "match": "PERSONALITY.md",
+      "context": "(top level)",
+      "class": "test",
+      "basis": "test, fixture or mutation verifier"
+    },
+    {
+      "file": "src/tests/wo-2026-12-15-01.test.js",
+      "line": 76,
+      "match": "PERSONALITY.md",
+      "context": "(anonymous function at line 75)",
+      "class": "test",
+      "basis": "test, fixture or mutation verifier"
+    },
+    {
+      "file": "src/tests/wo-2026-12-15-01.test.js",
+      "line": 90,
+      "match": "PERSONALITY.md",
+      "context": "(anonymous function at line 81)",
+      "class": "test",
+      "basis": "test, fixture or mutation verifier"
+    },
+    {
+      "file": "src/tests/wo-2026-12-15-01.test.js",
+      "line": 179,
+      "match": "PERSONALITY.md",
+      "context": "(anonymous function at line 178)",
+      "class": "test",
+      "basis": "test, fixture or mutation verifier"
+    },
+    {
+      "file": "src/tests/wo-2026-12-15-01.test.js",
+      "line": 181,
+      "match": "PERSONALITY.md",
+      "context": "(anonymous function at line 178)",
+      "class": "test",
+      "basis": "test, fixture or mutation verifier"
+    },
+    {
+      "file": "src/tests/wo-2026-12-15-01.test.js",
+      "line": 184,
+      "match": "PERSONALITY.md",
+      "context": "(anonymous function at line 178)",
+      "class": "test",
+      "basis": "test, fixture or mutation verifier"
+    },
+    {
+      "file": "src/tests/wo-2026-12-15-01.test.js",
+      "line": 202,
+      "match": "PERSONALITY.md",
+      "context": "(anonymous function at line 201)",
+      "class": "test",
+      "basis": "test, fixture or mutation verifier"
+    },
+    {
+      "file": "src/tests/wo-2026-12-15-01.test.js",
+      "line": 211,
+      "match": "PERSONALITY.md",
+      "context": "(anonymous function at line 210)",
+      "class": "test",
+      "basis": "test, fixture or mutation verifier"
+    },
+    {
+      "file": "src/tests/wo-2026-12-15-01.test.js",
+      "line": 213,
+      "match": "PERSONALITY.md",
+      "context": "(anonymous function at line 210)",
+      "class": "test",
+      "basis": "test, fixture or mutation verifier"
+    },
+    {
+      "file": "src/tools/hermes-admin-tools.js",
+      "line": 55,
+      "match": "PERSONALITY.md",
+      "context": "(top level)",
+      "class": "describes",
+      "basis": "module_ledger's description names the files the ledger covers"
+    },
+    {
+      "file": "src/tools/module-consistency.js",
+      "line": 439,
+      "match": "PERSONALITY.md",
+      "context": "checkE",
+      "class": "comment",
+      "basis": "prose in a comment"
+    },
+    {
+      "file": "src/tools/module-consistency.js",
+      "line": 441,
+      "match": "PERSONALITY.md",
+      "context": "checkE",
+      "class": "reads_for_audit",
+      "basis": "skill_consistency_audit C-E: a present file is reported as stale_personality_file, not as injected"
+    },
+    {
+      "file": "src/tools/module-consistency.js",
+      "line": 443,
+      "match": "PERSONALITY.md",
+      "context": "checkE",
+      "class": "reads_for_audit",
+      "basis": "skill_consistency_audit C-E: a present file is reported as stale_personality_file, not as injected"
+    },
+    {
+      "file": "src/tools/module-file-tools.js",
+      "line": 39,
+      "match": "PERSONALITY.md",
+      "context": "(top level)",
+      "class": "describes",
+      "basis": "module_delete's description lists the protected basenames"
+    },
+    {
+      "file": "src/tools/module-files.js",
+      "line": 39,
+      "match": "PERSONALITY.md",
+      "context": "(top level)",
+      "class": "comment",
+      "basis": "prose in a comment"
+    },
+    {
+      "file": "src/tools/module-files.js",
+      "line": 101,
+      "match": "PERSONALITY.md",
+      "context": "(top level)",
+      "class": "lists_or_protects",
+      "basis": "PROTECTED_BASENAMES: module_delete refuses the basename"
+    },
+    {
+      "file": "src/tools/module-files.js",
+      "line": 185,
+      "match": "personalityFile",
+      "context": "modularPathsForAvaDir",
+      "class": "names_path",
+      "basis": "builds <dir>PERSONALITY.md in the path set; no caller reads that key"
+    },
+    {
+      "file": "src/tools/module-files.js",
+      "line": 185,
+      "match": "PERSONALITY.md",
+      "context": "modularPathsForAvaDir",
+      "class": "names_path",
+      "basis": "builds <dir>PERSONALITY.md in the path set; no caller reads that key"
+    },
+    {
+      "file": "src/tools/skill-modular.js",
+      "line": 13,
+      "match": "PERSONALITY.md",
+      "context": "(top level)",
+      "class": "comment",
+      "basis": "prose in a comment"
+    },
+    {
+      "file": "src/tools/skill-modular.js",
+      "line": 100,
+      "match": "personalityFile",
+      "context": "getModularPaths",
+      "class": "names_path",
+      "basis": "builds avaDir + PERSONALITY.md; kept so audits can report a stale file"
+    },
+    {
+      "file": "src/tools/skill-modular.js",
+      "line": 100,
+      "match": "PERSONALITY.md",
+      "context": "getModularPaths",
+      "class": "names_path",
+      "basis": "builds avaDir + PERSONALITY.md; kept so audits can report a stale file"
+    },
+    {
+      "file": "src/tools/skill-modular.js",
+      "line": 140,
+      "match": "PERSONALITY.md",
+      "context": "(top level)",
+      "class": "comment",
+      "basis": "prose in a comment"
+    },
+    {
+      "file": "src/tools/skill-modular.js",
+      "line": 1393,
+      "match": "PERSONALITY.md",
+      "context": "compileSkill",
+      "class": "comment",
+      "basis": "prose in a comment"
+    },
+    {
+      "file": "src/tools/skill-modular.js",
+      "line": 1955,
+      "match": "PERSONALITY.md",
+      "context": "(top level)",
+      "class": "describes",
+      "basis": "PERSONALITY_FILE_RETIRED (the restore routes' refusal) and personality_write's description (writes the gateway row, never the file)"
+    },
+    {
+      "file": "src/tools/skill-modular.js",
+      "line": 2270,
+      "match": "PERSONALITY.md",
+      "context": "(top level)",
+      "class": "comment",
+      "basis": "prose in a comment"
+    },
+    {
+      "file": "src/tools/skill-modular.js",
+      "line": 2274,
+      "match": "PERSONALITY.md",
+      "context": "(top level)",
+      "class": "comment",
+      "basis": "prose in a comment"
+    },
+    {
+      "file": "src/tools/skill-modular.js",
+      "line": 2279,
+      "match": "PERSONALITY.md",
+      "context": "(top level)",
+      "class": "describes",
+      "basis": "PERSONALITY_FILE_RETIRED (the restore routes' refusal) and personality_write's description (writes the gateway row, never the file)"
+    },
+    {
+      "file": "src/tools/skill-modular.js",
+      "line": 2294,
+      "match": "PERSONALITY.md",
+      "context": "(top level)",
+      "class": "comment",
+      "basis": "prose in a comment"
+    },
+    {
+      "file": "src/tools/skill-modular.js",
+      "line": 2319,
+      "match": "PERSONALITY.md",
+      "context": "handlePersonalityWrite",
+      "class": "describes",
+      "basis": "personality_write writes only the gateway's per-user row (POST /ti-tools/profile-write); its answers name the file only to say none is written"
+    },
+    {
+      "file": "src/tools/skill-modular.js",
+      "line": 2349,
+      "match": "PERSONALITY.md",
+      "context": "handlePersonalityWrite",
+      "class": "describes",
+      "basis": "personality_write writes only the gateway's per-user row (POST /ti-tools/profile-write); its answers name the file only to say none is written"
+    },
+    {
+      "file": "src/tools/skill-modular.js",
+      "line": 2966,
+      "match": "PERSONALITY.md",
+      "context": "handleModulesRestoreFromWp",
+      "class": "comment",
+      "basis": "prose in a comment"
+    },
+    {
+      "file": "src/tools/skill-modular.js",
+      "line": 2969,
+      "match": "personality.md",
+      "context": "handleModulesRestoreFromWp",
+      "class": "refuses",
+      "basis": "a /restore-modules key naming PERSONALITY.md at the ava root is skipped with PERSONALITY_FILE_RETIRED"
+    },
+    {
+      "file": "src/tools/skill.js",
+      "line": 742,
+      "match": "PERSONALITY.md",
+      "context": "(top level)",
+      "class": "describes",
+      "basis": "skill_audit's description: the file is retired and a found copy is reported stale"
+    },
+    {
+      "file": "src/tools/skill.js",
+      "line": 853,
+      "match": "PERSONALITY.md",
+      "context": "reportPersonalityFile",
+      "class": "reads_for_audit",
+      "basis": "skill_audit: absent is expected; present is listed and reported as stale_personality_file"
+    },
+    {
+      "file": "src/tools/skill.js",
+      "line": 855,
+      "match": "PERSONALITY.md",
+      "context": "reportPersonalityFile",
+      "class": "reads_for_audit",
+      "basis": "skill_audit: absent is expected; present is listed and reported as stale_personality_file"
+    },
+    {
+      "file": "src/tools/skill.js",
+      "line": 862,
+      "match": "PERSONALITY.md",
+      "context": "reportPersonalityFile",
+      "class": "reads_for_audit",
+      "basis": "skill_audit: absent is expected; present is listed and reported as stale_personality_file"
+    },
+    {
+      "file": "src/tools/skill.js",
+      "line": 891,
+      "match": "PERSONALITY.md",
+      "context": "handleSkillAudit",
+      "class": "comment",
+      "basis": "prose in a comment"
+    },
+    {
+      "file": "src/tools/skill.js",
+      "line": 943,
+      "match": "PERSONALITY.md",
+      "context": "handleSkillAudit",
+      "class": "comment",
+      "basis": "prose in a comment"
+    },
+    {
+      "file": "src/tools/skill.js",
+      "line": 950,
+      "match": "PERSONALITY.md",
+      "context": "handleSkillAudit",
+      "class": "comment",
+      "basis": "prose in a comment"
+    },
+    {
+      "file": "src/tools/skill.js",
+      "line": 990,
+      "match": "personality_file",
+      "context": "handleSkillAudit",
+      "class": "reads_for_audit",
+      "basis": "skill_audit's summary.personality_file: absent or stale"
+    },
+    {
+      "file": "src/utils/derivedIndexes.js",
+      "line": 9,
+      "match": "PERSONALITY.md",
+      "context": "(top level)",
+      "class": "comment",
+      "basis": "prose in a comment"
+    },
+    {
+      "file": "src/utils/derivedIndexes.js",
+      "line": 35,
+      "match": "PERSONALITY.md",
+      "context": "(top level)",
+      "class": "lists_or_protects",
+      "basis": "the store-discipline list of files no derived index may rewrite"
+    },
+    {
+      "file": "src/utils/moduleLedger.js",
+      "line": 7,
+      "match": "PERSONALITY.md",
+      "context": "(top level)",
+      "class": "comment",
+      "basis": "prose in a comment"
+    },
+    {
+      "file": "src/utils/skillExport.js",
+      "line": 25,
+      "match": "PERSONALITY.md",
+      "context": "(top level)",
+      "class": "excludes",
+      "basis": "PERSONAL_FILES: GET /skill-export leaves the file out"
+    },
+    {
+      "file": "tests/volume-snapshot.test.js",
+      "line": 61,
+      "match": "PERSONALITY.md",
+      "context": "seedVolume",
+      "class": "test",
+      "basis": "test, fixture or mutation verifier"
+    },
+    {
+      "file": "tests/volume-snapshot.test.js",
+      "line": 301,
+      "match": "PERSONALITY.md",
+      "context": "(anonymous function at line 300)",
+      "class": "test",
+      "basis": "test, fixture or mutation verifier"
+    },
+    {
+      "file": "tests/volume-snapshot.test.js",
+      "line": 318,
+      "match": "PERSONALITY.md",
+      "context": "(anonymous function at line 300)",
+      "class": "test",
+      "basis": "test, fixture or mutation verifier"
+    },
+    {
+      "file": "tests/volume-snapshot.test.js",
+      "line": 321,
+      "match": "PERSONALITY.md",
+      "context": "(anonymous function at line 300)",
+      "class": "test",
+      "basis": "test, fixture or mutation verifier"
+    },
+    {
+      "file": "tests/volume-snapshot.test.js",
+      "line": 323,
+      "match": "PERSONALITY.md",
+      "context": "(anonymous function at line 300)",
+      "class": "test",
+      "basis": "test, fixture or mutation verifier"
+    }
+  ]
+}

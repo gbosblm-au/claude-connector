@@ -1,0 +1,54 @@
+WORK-ORDER-2026-12-15-01 R2: node scripts/wo-2026-12-15-01-personality-reader-search.mjs --root <13.68.0 tree> --readings 13.68.0
+(Run on the release before this order. Exit 1 by design: C5 does not hold there, which is what this order changed.)
+
+hits 104 in 34 files; C5 DOES NOT HOLD
+by class: comment 21, describes 6, excludes 1, history 17, lists_or_protects 2, names_path 5, reads_for_audit 11, reads_for_export 6, reads_for_prompt 3, test 23, writes 9
+
+Code hits:
+  names_path         scripts/mandatory-load-gate.mjs:166  (compileQueries)
+  reads_for_audit    scripts/wo-2026-12-14-01-ceiling-search.mjs:163  (volumeCategory)
+  reads_for_audit    scripts/wo-2026-12-14-02-residue-search.mjs:111  (runResidueSearch)
+  reads_for_audit    scripts/wo-2026-12-14-02-residue-search.mjs:116  (runResidueSearch)
+  reads_for_audit    scripts/wo-2026-12-14-02-residue-search.mjs:152  (runResidueSearch)
+  describes          scripts/wo-2026-12-14-06-tool-surface-search.mjs:108  ((top level))
+  reads_for_export   src/routes/volume_snapshot.py:94  ((top level))
+  reads_for_export   src/server-http.js:1440  (dispatchToolCallCore)
+  reads_for_export   src/server-http.js:1440  (dispatchToolCallCore)
+  writes             src/server-http.js:3359  (POST /restore-personality)
+  writes             src/server-http.js:3364  (POST /restore-personality)
+  describes          src/tools/hermes-admin-tools.js:55  ((top level))
+  reads_for_audit    src/tools/module-consistency.js:438  (checkE)
+  reads_for_audit    src/tools/module-consistency.js:439  (checkE)
+  describes          src/tools/module-file-tools.js:39  ((top level))
+  lists_or_protects  src/tools/module-files.js:101  ((top level))
+  names_path         src/tools/module-files.js:185  (modularPathsForAvaDir)
+  names_path         src/tools/module-files.js:185  (modularPathsForAvaDir)
+  names_path         src/tools/skill-modular.js:97  (getModularPaths)
+  names_path         src/tools/skill-modular.js:97  (getModularPaths)
+  reads_for_export   src/tools/skill-modular.js:162  ((anonymous function at line 155))
+  reads_for_export   src/tools/skill-modular.js:164  ((anonymous function at line 155))
+  reads_for_export   src/tools/skill-modular.js:174  ((anonymous function at line 155))
+  reads_for_prompt   src/tools/skill-modular.js:1428  (compileSkill)
+  reads_for_prompt   src/tools/skill-modular.js:1429  (compileSkill)
+  reads_for_prompt   src/tools/skill-modular.js:1434  (compileSkill)
+  describes          src/tools/skill-modular.js:1988  ((top level))
+  writes             src/tools/skill-modular.js:2307  (handlePersonalityWrite)
+  writes             src/tools/skill-modular.js:2308  (handlePersonalityWrite)
+  writes             src/tools/skill-modular.js:2342  (handlePersonalityWrite)
+  writes             src/tools/skill-modular.js:2343  (handlePersonalityWrite)
+  writes             src/tools/skill-modular.js:2345  (handlePersonalityWrite)
+  writes             src/tools/skill-modular.js:2353  (handlePersonalityWrite)
+  writes             src/tools/skill-modular.js:2378  (handlePersonalityWrite)
+  describes          src/tools/skill.js:740  ((top level))
+  describes          src/tools/skill.js:741  ((top level))
+  reads_for_audit    src/tools/skill.js:883  (handleSkillAudit)
+  reads_for_audit    src/tools/skill.js:884  (handleSkillAudit)
+  reads_for_audit    src/tools/skill.js:884  (handleSkillAudit)
+  reads_for_audit    src/tools/skill.js:927  (handleSkillAudit)
+  reads_for_audit    src/tools/skill.js:930  (handleSkillAudit)
+  lists_or_protects  src/utils/derivedIndexes.js:35  ((top level))
+  excludes           src/utils/skillExport.js:25  ((top level))
+
+PROBLEMS:
+  C5: still read for a prompt at src/tools/skill-modular.js:1428, src/tools/skill-modular.js:1429, src/tools/skill-modular.js:1434
+  C5: still written at src/server-http.js:3359, src/server-http.js:3364, src/tools/skill-modular.js:2307, src/tools/skill-modular.js:2308, src/tools/skill-modular.js:2342, src/tools/skill-modular.js:2343, src/tools/skill-modular.js:2345, src/tools/skill-modular.js:2353, src/tools/skill-modular.js:2378

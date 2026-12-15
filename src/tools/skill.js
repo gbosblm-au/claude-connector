@@ -737,8 +737,10 @@ export const skillAuditToolDefinition = {
     'Audit all Ava skill files on the Railway persistent volume. ' +
     'Identifies whether modular or canonical skill mode is active, and returns ' +
     'file names, line counts, and last-modified dates for all relevant skill files. ' +
-    'Canonical mode returns: SKILL.md, PERSONALITY.md. ' +
-    'Modular mode returns: CORE.md, PERSONALITY.md, MANIFEST.json, DISPATCH_RULES.json, ' +
+    'Canonical mode returns: SKILL.md. ' +
+    'Modular mode returns: CORE.md, MANIFEST.json, DISPATCH_RULES.json, ' +
+    'v13.69.0: PERSONALITY.md is retired (personality_source gateway_postgres); a copy found on the volume ' +
+    'is listed and reported as stale_personality_file, never as a missing file. ' +
     'and every specialist module file in the modules/ directory. ' +
     'Use to verify the health and completeness of skill files after any deployment, push, ' +
     'or Railway redeploy. Safe read-only operation; no files are modified. ' +
@@ -840,6 +842,27 @@ export async function handleSkillAudit(_args) {
     }
   }
 
+  // v13.69.0 (WORK-ORDER-2026-12-15-01 R5): the profile is the gateway's
+  // per-user Postgres row in both modes, so personality_source always says
+  // so. The connector holds no Postgres connection and states the source, not
+  // the row's revision. An absent file is the expected state and adds nothing
+  // to files (so it is never counted missing); a present file is listed, so
+  // its size and date are visible, and reported as stale.
+  function reportPersonalityFile(res, dir) {
+    res.personality_source = 'gateway_postgres';
+    const path = dir + 'PERSONALITY.md';
+    if (!existsSync(path)) return;
+    const info = fileInfo(path, 'PERSONALITY.md');
+    res.files.push(info);
+    res.stale_personality_file = {
+      file: info.file,
+      size_bytes: info.size_bytes,
+      last_modified: info.last_modified,
+      stale: true,
+      note: 'PERSONALITY.md is on the volume but nothing reads or writes it since v13.69.0; the profile is the gateway\'s per-user Postgres row. Remove it on the volume (operator-side) once the row has been read back.',
+    };
+  }
+
   const result = {
     mode:            modularEnabled ? 'modular' : 'canonical',
     mode_source:     modeSource,
@@ -880,11 +903,11 @@ export async function handleSkillAudit(_args) {
     //
     // Not derived from MANIFEST either: personality is not a manifest module,
     // so a manifest-driven list would drop it even where the file is live.
-    if (existsSync(avaDir + 'PERSONALITY.md')) {
-      result.files.push(fileInfo(avaDir + 'PERSONALITY.md', 'PERSONALITY.md'));
-    } else {
-      result.personality_source = 'postgres';
-    }
+    //
+    // v13.69.0 (WORK-ORDER-2026-12-15-01 R5, Brian's ruling "Absent fine,
+    // present stale"): nothing reads the file any more, so its absence is the
+    // expected state and its presence is the finding.
+    reportPersonalityFile(result, avaDir);
 
     // Walk the modules/ directory
     const modulesDir = avaDir + 'modules/';
@@ -924,10 +947,11 @@ export async function handleSkillAudit(_args) {
     // profile is the gateway's Postgres row, and the file is an export that
     // nothing reads (WORK-ORDER-2026-12-13-03 Part E, R22).
     // -------------------------------------------------------------------
-    const personalityPath = avaDir + 'PERSONALITY.md';
-
+    // v13.69.0 (WORK-ORDER-2026-12-15-01 R5): PERSONALITY.md was listed
+    // unconditionally here, so an absent file counted as missing. It is
+    // reported as in modular mode: absent is expected, present is stale.
     result.files.push(fileInfo(skillPath,       'SKILL.md'));
-    result.files.push(fileInfo(personalityPath, 'PERSONALITY.md'));
+    reportPersonalityFile(result, avaDir);
   }
 
   // Build summary
@@ -962,6 +986,8 @@ export async function handleSkillAudit(_args) {
     files_missing:  missing.length,
     missing_files:  missing.map(f => f.file),
     total_lines:    existing.reduce((sum, f) => sum + (f.lines || 0), 0),
+    // v13.69.0 (WORK-ORDER-2026-12-15-01 R5): 'absent' is the expected state.
+    personality_file: result.stale_personality_file ? 'stale' : 'absent',
   };
   // R5. files_found keeps its meaning (present PATH ENTRIES in the flat list)
   // for any reader of the old shape; the breakdown says what it counts and what

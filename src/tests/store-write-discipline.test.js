@@ -244,7 +244,8 @@ export const STORE_WRITE_SITES = {
   'tools/skill-content.js|handleModuleWrite|writeFileSync':          { family: 'modules', guard: 'guardStoreWrite' },
   'tools/skill-content.js|restoreFromWp|writeFileSync':              { family: 'archive|references|scripts', guard: 'beginBulkRewrite', anchorFn: 'buildRestoreHandler' },
   'tools/skill-modular.js|handleModulesRestoreFromWp|writeFileSync': { family: 'modules|references|archive|scripts', guard: 'beginBulkRewrite' },
-  'tools/skill-modular.js|handlePersonalityWrite|writeFileSync':     { family: null, reason: 'PERSONALITY.md: a compile input outside the store families; ledgered (H-3)' },
+  // v13.69.0 (WORK-ORDER-2026-12-15-01 R4): handlePersonalityWrite no longer
+  // writes PERSONALITY.md (retired), so its write site is gone from source.
   'tools/skill-modular.js|handleDispatchRuleAdd|writeFileSync':      { family: null, reason: 'DISPATCH_RULES.json: a dispatch input outside the store families; ledgered (H-3)' },
   'tools/manifest-fragments.js|writeModuleFragment|writeFileSync':   { family: 'references', guard: 'caller', reason: 'reached only through module-intake registerModuleWithIntake, after handleModuleWrite has guarded the references family' },
   'tools/skill.js|writeMeta|writeFileSync':                          { family: null, reason: 'canonical SKILL.md metadata, outside the store families' },

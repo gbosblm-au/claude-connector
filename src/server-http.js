@@ -559,6 +559,7 @@ import {
   handleModulesRestoreFromWp,
   getModularPaths,
   computeScopeCheck,
+  PERSONALITY_FILE_RETIRED,
 } from "./tools/skill-modular.js";
 // v13.38.0 (WO-2026-11-20-03): removing a module file (quarantine, restore,
 // purge, the event log) and the cross-module consistency audit.
@@ -741,8 +742,9 @@ const PROFILES_ENABLED = Boolean(config.skillFilePath) || Boolean(process.env.PR
 // ---------------------------------------------------------------------------
 // Personal-file WordPress Gateway backup (v12.1.0)
 //
-// When running in tenant mode (TS_CLIENT_MODE=tenant), personality_write,
-// profile_write_person, and dispatch_rule_add call backupPersonalFileToGateway()
+// When running in tenant mode (TS_CLIENT_MODE=tenant), profile_write_person
+// and dispatch_rule_add call backupPersonalFileToGateway() (personality_write
+// did until v13.69.0, when it stopped writing a file: WORK-ORDER-2026-12-15-01)
 // after each successful write so that the WordPress Client Gateway always holds
 // a current copy for disaster recovery.
 //
@@ -764,7 +766,8 @@ const TENANT_API_KEY     = process.env.TS_CLIENT_API_KEY || "";
  * and API key configured. Non-blocking: failures are logged but never surface
  * to the caller or affect the tool result.
  *
- * @param {'PERSONALITY.md'|'PROFILES.md'|'DISPATCH_RULES.json'} fileKey
+ * @param {'PROFILES.md'|'DISPATCH_RULES.json'} fileKey  (PERSONALITY.md since v13.69.0 is
+ *   retired and never backed up: WORK-ORDER-2026-12-15-01)
  * @param {string} filePath  Absolute path to the file on the Railway volume.
  */
 async function backupPersonalFileToGateway(fileKey, filePath) {
@@ -1433,15 +1436,10 @@ async function dispatchToolCallCore(name, args, context = null) {
         case "skill_compile":           return await handleSkillCompile(args, context);
         case "skill_load_specialist":   return await handleSkillLoadSpecialist(args, context);
         case "skill_recompile":         return await handleSkillRecompile(args, context);
-        case "personality_write": {
-          const _personalityResult = await handlePersonalityWrite(args, context);
-          // Non-blocking WordPress gateway backup (tenant mode only).
-          if (SKILL_BASE_DIR) {
-            backupPersonalFileToGateway("PERSONALITY.md", `${SKILL_BASE_DIR}/PERSONALITY.md`)
-              .catch(() => {}); // swallow - never let backup failure propagate
-          }
-          return _personalityResult;
-        }
+        // v13.69.0 (WORK-ORDER-2026-12-15-01): writes only the gateway's
+        // per-user Postgres row, with the call's identity. No file is written,
+        // so there is nothing to back up to WordPress.
+        case "personality_write":       return await handlePersonalityWrite(args, context);
         case "dispatch_rule_add": {
           const _dispatchResult = await handleDispatchRuleAdd(args, context);
           // Non-blocking WordPress gateway backup (tenant mode only).
@@ -3338,9 +3336,12 @@ app.post("/restore-modules", async (req, res) => {
 });
 
 // POST /restore-personality
-// Push PERSONALITY.md from WordPress to Railway volume /data/skill/ava/PERSONALITY.md.
-// Body: { content, change_summary?, timestamp?, source? }
-// Requires SKILL_FILE_PATH + RAILWAY_RESTORE_TOKEN in Railway Variables.
+// Pushed PERSONALITY.md from WordPress to the Railway volume. v13.69.0
+// (WORK-ORDER-2026-12-15-01 R4, Brian's ruling "Delete sync, refuse all
+// writers"): retired. After the token check it answers 410 with
+// PERSONALITY_FILE_RETIRED and writes nothing; the profile is the gateway's
+// per-user Postgres row. The token check stays first so an unauthenticated
+// caller learns nothing new.
 app.post("/restore-personality", async (req, res) => {
   if (!SKILL_ENABLED) {
     return res.status(404).json({ error: "SKILL_FILE_PATH not set. Cannot restore personality." });
@@ -3352,20 +3353,9 @@ app.post("/restore-personality", async (req, res) => {
   if (!constantTimeEquals(providedToken, RAILWAY_RESTORE_TOKEN)) {
     return res.status(401).json({ error: "Invalid or missing X-Railway-Restore-Token header." });
   }
-  try {
-    const body = req.body || {};
-    const fileContent = typeof body.content === "string" ? body.content : "";
-    if (!fileContent) return res.status(400).json({ error: "content is required" });
-    const result = await handleModulesRestoreFromWp({ files: { "PERSONALITY.md": fileContent } });
-    // v13.39.0 (H-2): the result was previously ignored, so a failed or
-    // refused write still answered "restored". A refusal is now reported.
-    if (!result.success) return res.status(result.refusal ? 409 : 500).json(result);
-    log("info", `restore-personality: written from ${body.source || "wordpress-push"}`);
-    return res.json({ success: true, message: "PERSONALITY.md restored to Railway volume." });
-  } catch (err) {
-    log("error", `restore-personality exception: ${err.message}`);
-    return res.status(500).json({ error: err.message });
-  }
+  const source = String((req.body && req.body.source) || "wordpress-push").slice(0, 60);
+  log("warn", `restore-personality: refused push from ${source} (${PERSONALITY_FILE_RETIRED.code})`);
+  return res.status(410).json({ success: false, ...PERSONALITY_FILE_RETIRED });
 });
 
 // POST /restore-dispatch-rules

@@ -64,12 +64,16 @@ export const REL_OF = Object.freeze( {
 
 /**
  * The compile body for a list of module ids, assembled the way compileSkill
- * assembles it: CORE, PERSONALITY, then each module in the given order. Pass
- * the compile's own modules_loaded so the order is the dispatcher's, not one
- * the test assumed.
+ * assembles it: CORE, then each module in the given order. Pass the
+ * compile's own modules_loaded so the order is the dispatcher's, not one the
+ * test assumed.
+ *
+ * v13.69.0 (WORK-ORDER-2026-12-15-01 R3): the compile no longer reads
+ * PERSONALITY.md. The volume still carries one (FILES above), so every test
+ * on this helper shows a present file is not injected.
  */
 export function expectedBody( moduleIds ) {
-  let body = FILES[ 'CORE.md' ] + '\n\n' + FILES[ 'PERSONALITY.md' ].trim();
+  let body = FILES[ 'CORE.md' ];
   for ( const id of moduleIds ) body += '\n\n' + FILES[ REL_OF[ id ] ];
   return body;
 }

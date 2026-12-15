@@ -132,7 +132,16 @@ describe( 'D1: standard and restricted compiles no longer throw', () => {
       assert.equal( r.isError, false );
       assert.deepEqual( r.body.modules_loaded, modules, `${ q }: modules_loaded` );
       assert.deepEqual( r.body.occupancy.truncation.demoted, demoted, `${ q }: demoted` );
-      assert.equal( sha16( r.body.content ), sha, `${ q }: compiled text` );
+      // CHANGED 13.69.0 (WORK-ORDER-2026-12-15-01 R3): the compile no longer
+      // reads PERSONALITY.md, which this volume still carries. The 13.50.0
+      // pins are kept: putting the personality block back where 13.50.0 put
+      // it (after CORE) must give the pinned text exactly, so the block is
+      // the only difference.
+      const core = body( 'Core', 5 );
+      assert.ok( r.body.content.startsWith( core ), `${ q }: CORE first` );
+      assert.ok( ! r.body.content.includes( 'Personality line' ), `${ q }: no personality text` );
+      const as1350 = core + '\n\n' + body( 'Personality', 2 ).trim() + r.body.content.slice( core.length );
+      assert.equal( sha16( as1350 ), sha, `${ q }: compiled text` );
       assert.deepEqual( r.body.selection_record.admission_gate.dropped.ids, dropped, `${ q }: dropped association_only` );
     }
   } );
