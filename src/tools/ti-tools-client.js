@@ -15,9 +15,14 @@
 
 import { log } from "../utils/logger.js";
 import { getCurrentUser } from "../tools-self-model/sessionContext.js";
+// v13.70.0 (WORK-ORDER-2026-12-15-01 Part B, R-B2): the admin route to the gateway is resolved in one place, which the
+// renderer grant (render-tools.js) also calls. The rules are the ones this file applied before: GATEWAY_URL, else
+// TS_TENANT_GATEWAY_URL, one trailing slash removed; GATEWAY_ADMIN_KEY trimmed.
+import { resolveGatewayConfig } from "../utils/gatewayConfig.js";
 
-const GATEWAY_URL = (process.env.GATEWAY_URL || process.env.TS_TENANT_GATEWAY_URL || "").replace(/\/$/, "");
-const ADMIN_KEY   = (process.env.GATEWAY_ADMIN_KEY || "").trim();
+const GATEWAY_CONFIG = resolveGatewayConfig();
+const GATEWAY_URL = GATEWAY_CONFIG.url;
+const ADMIN_KEY   = GATEWAY_CONFIG.admin_key;
 // Default per-call budget. v13.26.0 made it overridable per call rather than
 // raising it globally: the profile endpoints are small and fast and should keep
 // failing quickly, while a full-page ingest carries megabytes and a Postgres

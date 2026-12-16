@@ -1502,7 +1502,8 @@ async function dispatchToolCallCore(name, args, context = null) {
         case "pdf_render":
         case "xlsx_render":
         case "pptx_render": {
-          const _renderResult = await dispatchRenderTool(name, args);
+          // v13.70.0 (WORK-ORDER-2026-12-15-01 Part B): the per-call identity, so a spec without user_id is bound to the session.
+          const _renderResult = await dispatchRenderTool(name, args, context);
           if (_renderResult) return _renderResult;
           throw new Error(`Unknown tool: ${name}`);
         }

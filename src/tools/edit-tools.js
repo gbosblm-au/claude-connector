@@ -86,6 +86,8 @@ import {
 // render-tools.js and is the same operation here: the editors live in the same
 // directory, are run by the same interpreter, and emit the same doc_common
 // JSON contract as the renderers.
+// v13.70.0 (WORK-ORDER-2026-12-15-01 Part B, R-B1, R-B4): what an editor's sidebar_registration means.
+import { resolveGatewayConfig, diagnoseSidebarRegistration } from '../utils/gatewayConfig.js';
 import {
   scriptsBase,
   uploadsBase,
@@ -827,6 +829,9 @@ async function handleEdit( cfg, input ) {
     // 8). Surfacing the outcome means a skipped registration is visible rather
     // than being mistaken for a failed edit.
     sidebar_registration: envelope?.sidebar_registration,
+    // v13.70.0 (Part B): the state the outcome means. Since 13.70.0 runRenderer passes both names when the connector holds them.
+    ...( envelope && envelope.sidebar_registration ? { sidebar_registration_diagnosis: diagnoseSidebarRegistration( envelope.sidebar_registration,
+      { config: resolveGatewayConfig( process.env, { quiet: true } ), userIdSource: null } ) } : {} ),
     execution_time_ms: run.elapsed_ms,
     ...ignoredField,
   } );

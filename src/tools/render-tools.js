@@ -106,6 +106,12 @@ import { resolveContained, isSafeFilename } from '../utils/pathContainment.js';
 import { guardToolCall } from './tool-call-guard.js';
 import './render-schemas.js';
 import { buildScriptEnv } from '../utils/scriptEnv.js';
+// v13.70.0 (WORK-ORDER-2026-12-15-01 Part B, Brian's rulings "Code grant to renderers" and "Fill from session"): the
+// admin route to the gateway, resolved in one place (R-B2), passed to the render and edit scripts so they can register
+// a document in the sidebar; the diagnosis of what the registration reported (R-B1, R-B4); and the session identity a
+// spec without user_id is bound to.
+import { rendererGatewayEnv, resolveGatewayConfig, diagnoseSidebarRegistration } from '../utils/gatewayConfig.js';
+import { resolveSessionIdentity } from './ti-tools-client.js';
 // v13.39.0 (TENAX-2026-10-15-01 H-4): every process launch passes the self-termination guard.
 import { assertLaunchAllowed } from '../utils/processGuard.js';
 import { buildDownloadLinks, snapshotDownloads, downloadsBase } from '../utils/downloadLinks.js';
@@ -432,6 +438,29 @@ const INJECTION_KEYS = new Set( [
  * @param {unknown} v
  * @returns {boolean} True for a plain, non-array object.
  */
+/**
+ * v13.70.0 (WORK-ORDER-2026-12-15-01 Part B, Brian's ruling "Fill from session"):
+ * a spec with no user_id, bound to the verified session identity. A spec that
+ * names a user_id is returned as it is. Never mutates the caller's spec.
+ *
+ * @param {unknown} spec
+ * @param {object|null} context  Per-call { tenant_id, user_id } from the gateway.
+ * @returns {{ spec: unknown, source: 'spec'|'session'|null }}
+ */
+export function fillSpecIdentity( spec, context = null ) {
+  if ( ! isPlainObject( spec ) ) return { spec, source: null };
+  const given = spec.user_id;
+  if ( given !== undefined && given !== null && String( given ).trim() !== '' ) return { spec, source: 'spec' };
+  let identity = { tenantId: null, userId: null };
+  try { identity = resolveSessionIdentity( context, null ); } catch { /* no session identity: nothing to bind */ }
+  if ( ! identity || ! identity.userId ) return { spec, source: null };
+  const tenantGiven = spec.tenant_id !== undefined && spec.tenant_id !== null && String( spec.tenant_id ).trim() !== '';
+  return {
+    spec: { ...spec, user_id: identity.userId, ...( ! tenantGiven && identity.tenantId ? { tenant_id: identity.tenantId } : {} ) },
+    source: 'session',
+  };
+}
+
 function isPlainObject( v ) {
   return Boolean( v ) && typeof v === 'object' && ! Array.isArray( v );
 }
@@ -858,7 +887,10 @@ export function resolveRenderer( scriptFile ) {
 export function runRenderer( opts ) {
   const { scriptPath, scriptFile, forms, values, outputDir } = opts;
   const timeout = renderTimeoutMs();
-  const env = buildScriptEnv( { outputDir, scriptKey: scriptFile } );
+  // v13.70.0 (Part B, "Code grant to renderers"): GATEWAY_URL and GATEWAY_ADMIN_KEY, when the connector holds both, are
+  // passed to every render and edit script (runRenderer is their one runner) as server-computed values, so the sidebar
+  // registration sees what the connector holds. Every other variable is still withheld (TNX-C-004).
+  const env = buildScriptEnv( { outputDir, scriptKey: scriptFile, extra: rendererGatewayEnv() } );
   const bin = pythonBin();
 
   /** @type {Array<{argv: string[], status: number|null, rejected: boolean}>} */
@@ -1159,7 +1191,7 @@ function collectOutputs( before, expectedExt, declared = [] ) {
  * @param {object} input           Raw tool input.
  * @returns {Promise<object>} MCP result.
  */
-async function handleSpecRender( cfg, input ) {
+async function handleSpecRender( cfg, input, context = null ) {
   const { tool, scriptFile, validate, ext, counts } = cfg;
   const args = isPlainObject( input ) ? input : {};
 
@@ -1202,10 +1234,14 @@ async function handleSpecRender( cfg, input ) {
 
   // The renderer reads user_id/tenant_id/ttl_days straight out of the spec and
   // uses them to register the document in the user's sidebar
-  // (doc_common.register_document). They are passed through untouched; the
-  // gateway has no business editing them, and coerce_user_id already handles a
-  // string id on the renderer side.
-  const spec = args.spec;
+  // (doc_common.register_document). A spec that names a user_id is passed
+  // through untouched, and coerce_user_id handles a string id on the renderer
+  // side. v13.70.0 (Part B, Brian's ruling "Fill from session"): a spec with no
+  // user_id is bound to the verified session identity (resolveSessionIdentity),
+  // with its tenant when the spec names none, so a render in a session is not
+  // left unregistered for want of a field the session already knows.
+  const filled = fillSpecIdentity( args.spec, context );
+  const spec = filled.spec;
 
   // ---- Step 2: cheap pre-check. Deep validation belongs to the renderer.
   const preErrors = validate( spec );
@@ -1489,6 +1525,10 @@ async function handleSpecRender( cfg, input ) {
       // spec carries a user_id. Surfacing the outcome means a silently skipped
       // registration is visible rather than being discovered later.
       sidebar_registration: envelope?.sidebar_registration,
+      // v13.70.0 (Part B, R-B1, R-B4): what the outcome means, in a state that cannot be read as an environment gap when it is not one.
+      sidebar_registration_diagnosis: diagnoseSidebarRegistration( envelope?.sidebar_registration,
+        { config: resolveGatewayConfig( process.env, { quiet: true } ), userIdSource: filled.source } ),
+      ...( filled.source === 'session' ? { user_id_from_session: true } : {} ),
       execution_time_ms: run.elapsed_ms,
       ...( ignored.length ? { ignored_parameters: ignored } : {} ),
       ...( run.form_index > 0
@@ -1839,14 +1879,14 @@ export const RENDER_TOOL_NAMES = new Set( RENDER_TOOL_DEFINITIONS.map( ( t ) => 
  * @param {object} [input]
  * @returns {Promise<object>} MCP result.
  */
-export async function handleDocumentRender( input = {} ) {
+export async function handleDocumentRender( input = {}, context = null ) {
   return handleSpecRender( {
     tool: 'document_render',
     scriptFile: rendererScripts().docx,
     validate: validateDocumentSpec,
     ext: '.docx',
     counts: ( spec ) => ( { section_count: Array.isArray( spec?.sections ) ? spec.sections.length : 0 } ),
-  }, input );
+  }, input, context );
 }
 
 /**
@@ -1855,14 +1895,14 @@ export async function handleDocumentRender( input = {} ) {
  * @param {object} [input]
  * @returns {Promise<object>} MCP result.
  */
-export async function handleXlsxRender( input = {} ) {
+export async function handleXlsxRender( input = {}, context = null ) {
   return handleSpecRender( {
     tool: 'xlsx_render',
     scriptFile: rendererScripts().xlsx,
     validate: validateSheetsSpec,
     ext: '.xlsx',
     counts: ( spec ) => ( { sheet_count: Array.isArray( spec?.sheets ) ? spec.sheets.length : 0 } ),
-  }, input );
+  }, input, context );
 }
 
 /**
@@ -1871,14 +1911,14 @@ export async function handleXlsxRender( input = {} ) {
  * @param {object} [input]
  * @returns {Promise<object>} MCP result.
  */
-export async function handlePptxRender( input = {} ) {
+export async function handlePptxRender( input = {}, context = null ) {
   return handleSpecRender( {
     tool: 'pptx_render',
     scriptFile: rendererScripts().pptx,
     validate: validateSlidesSpec,
     ext: '.pptx',
     counts: ( spec ) => ( { slide_count: Array.isArray( spec?.slides ) ? spec.slides.length : 0 } ),
-  }, input );
+  }, input, context );
 }
 
 /**
@@ -1892,7 +1932,7 @@ export async function handlePptxRender( input = {} ) {
  * @param {object} [input]
  * @returns {Promise<object>} MCP result.
  */
-export async function handlePdfRender( input = {} ) {
+export async function handlePdfRender( input = {}, context = null ) {
   const tool = 'pdf_render';
   const args = isPlainObject( input ) ? input : {};
 
@@ -1958,7 +1998,7 @@ export async function handlePdfRender( input = {} ) {
   let intermediate = null;
 
   if ( args.mode === 'from_spec' ) {
-    const docxResult = await handleDocumentRender( { spec: args.spec } );
+    const docxResult = await handleDocumentRender( { spec: args.spec }, context );
 
     let docxPayload = null;
     try {
@@ -2127,7 +2167,7 @@ export async function handlePdfRender( input = {} ) {
  * @param {object} args
  * @returns {Promise<object>|null} MCP result, or null when the name is not a render tool.
  */
-export async function dispatchRenderTool( name, args ) {
+export async function dispatchRenderTool( name, args, context = null ) {
   if ( ! RENDER_TOOL_NAMES.has( name ) ) return null;
 
   if ( ! renderToolsEnabled() ) {
@@ -2137,10 +2177,10 @@ export async function dispatchRenderTool( name, args ) {
   }
 
   switch ( name ) {
-    case 'document_render': return handleDocumentRender( args );
-    case 'pdf_render':      return handlePdfRender( args );
-    case 'xlsx_render':     return handleXlsxRender( args );
-    case 'pptx_render':     return handlePptxRender( args );
+    case 'document_render': return handleDocumentRender( args, context );
+    case 'pdf_render':      return handlePdfRender( args, context );
+    case 'xlsx_render':     return handleXlsxRender( args, context );
+    case 'pptx_render':     return handlePptxRender( args, context );
     default:                return null;
   }
 }

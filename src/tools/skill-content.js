@@ -481,6 +481,10 @@ async function writeContentFile(dirPath, section, filePath, content, changeNote,
   const fileDir  = dirname(fullPath);
   if (!existsSync(fileDir)) mkdirSync(fileDir, { recursive: true });
   const isNew = !existsSync(fullPath);
+  // v13.70.0 (WORK-ORDER-2026-12-15-01 Amendment 2 MW2): the record a write is verified by after it lands, taken
+  // before and after the bytes change: the file as it was (null when created) and the content written.
+  const before = isNew ? { sha256: null, bytes: null } : fileDigest(fullPath);
+  const after  = contentDigest(content);
   writeFileSync(fullPath, content, 'utf8');
   const wpResult  = await pushContentToWp(section, filePath, content, changeNote);
   const lineCount = content.split('\n').length;
@@ -491,6 +495,11 @@ async function writeContentFile(dirPath, section, filePath, content, changeNote,
     action:     isNew ? 'created' : 'updated',
     wp_backup:  formatWpResult(wpResult),
     path:       fullPath,
+    resolved_path: fullPath,
+    before_sha256: before.sha256,
+    after_sha256:  after.sha256,
+    before_bytes:  before.bytes,
+    after_bytes:   after.bytes,
   };
 }
 
@@ -1043,6 +1052,11 @@ export async function handleModuleWrite(args, context = null) {
 
   const beforeDigest = isNew ? { sha256: null, bytes: null } : fileDigest(fullPath);
   const afterDigest  = contentDigest(content);
+  // v13.70.0 (Amendment 2 MW2): the line count of the file being replaced, for the write record; null when created.
+  let beforeLines = null;
+  if (!isNew) {
+    try { beforeLines = readFileSync(fullPath, 'utf8').split('\n').length; } catch { beforeLines = null; }
+  }
   const contentChanged = beforeDigest.sha256 !== afterDigest.sha256;
   const existingIntake = readIntakeRecord(cleanPath);
 
@@ -1219,6 +1233,24 @@ export async function handleModuleWrite(args, context = null) {
         registration_warnings: registrationWarnings,
         write_guard: guardSummary,
         wp_backup:  formatWpResult(wpResult),
+        // v13.70.0 (WORK-ORDER-2026-12-15-01 Amendment 2 MW2, Brian's ruling "Restore four, post-hoc record"): what Brian
+        // verifies after the write lands, in one object: where it landed, the file before and after, the line counts, the
+        // WordPress backup, the registration and whether the mutation ledger recorded it.
+        write_record: {
+          resolved_path:  fullPath,
+          action:         isNew ? 'created' : 'overwritten',
+          before_sha256:  beforeDigest.sha256,
+          after_sha256:   afterDigest.sha256,
+          before_bytes:   beforeDigest.bytes,
+          after_bytes:    afterDigest.bytes,
+          before_lines:   beforeLines,
+          after_lines:    content.split('\n').length,
+          wp_backup:      formatWpResult(wpResult),
+          registration:   manifestResult.registered
+            ? { registered: true, fragment_file: manifestResult.fragment_file, fragment_action: manifestResult.fragment_action, module_id: manifestResult.module_id }
+            : { registered: false, reason: manifestResult.reason || manifestResult.error || manifestResult.code || 'not performed' },
+          ledger_recorded: !!(bodyLedger && bodyLedger.ok),
+        },
         note: (manifestResult.registered
           ? `Module ${isNew ? 'created' : 'overwritten'} AND registered in ${manifestResult.fragment_file}. skill_compile, skill_recompile, skill_load_specialist, and brain_scan catalog it automatically — no MANIFEST.json edit or manifest_rebuild.py run is needed.`
           : `Module ${isNew ? 'created' : 'overwritten'}. Manifest registration: ${manifestResult.reason || manifestResult.error || 'not performed'}.`)

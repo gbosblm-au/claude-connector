@@ -1,0 +1,91 @@
+{
+  "version": "13.70.0",
+  "previous": "13.69.0",
+  "work_orders": [
+    "WORK-ORDER-2026-12-15-01 Amendment 1 and Amendment 2, Part B",
+    "WORK-ORDER-2026-12-15-01 Amendment 2 Part E, MW2"
+  ],
+  "rulings": [
+    "\"Code grant to renderers\"",
+    "\"Fill from session\"",
+    "\"Restore four, post-hoc record\""
+  ],
+  "companion_release": "Gateway 2.440.0",
+  "premises_corrected": {
+    "b2_two_names": "Not what happened. The renderer and src/tools/ti-tools-client.js both read GATEWAY_URL and GATEWAY_ADMIN_KEY. TS_TENANT_GATEWAY_URL and TS_CLIENT_API_KEY (src/tools-memory/wp-memory.js) are a different credential for a different route.",
+    "actual_fault": "src/utils/scriptEnv.js buildScriptEnv builds each spawned script's environment from scratch (TNX-C-004); nothing granted GATEWAY_URL or GATEWAY_ADMIN_KEY to the renderer, so it reported them unset while the connector held both.",
+    "classification": "render and architecture fault, not an environment gap (R-B5)",
+    "key_lists_verbatim": {
+      "renderer_registration": [
+        "GATEWAY_URL",
+        "GATEWAY_ADMIN_KEY"
+      ],
+      "ti_tools_client": [
+        "GATEWAY_URL",
+        "TS_TENANT_GATEWAY_URL (alias of the URL)",
+        "GATEWAY_ADMIN_KEY"
+      ],
+      "wp_memory_getGatewayConfig": [
+        "TS_TENANT_GATEWAY_URL",
+        "TS_CLIENT_API_KEY"
+      ]
+    },
+    "renderer_source": "document_render.py and doc_common.py live on the scripts volume and are not in this package; their names are taken from the message they return and from src/tools/edit-tools.js, not read from source."
+  },
+  "changed_files": {
+    "modified": [
+      "package.json",
+      "src/server-http.js",
+      "src/tools/edit-tools.js",
+      "src/tools/render-tools.js",
+      "src/tools/skill-content.js",
+      "src/tools/ti-tools-client.js"
+    ],
+    "added": [
+      "CHANGELOG-v13.70.0.md",
+      "DELIVERY-v13.70.0.json",
+      "scripts/verify-wo-2026-12-15-01-render-mutations.mjs",
+      "src/tests/wo-2026-12-15-01-render-gateway.test.js",
+      "src/tests/wo-2026-12-15-01-write-record.test.js",
+      "src/utils/gatewayConfig.js"
+    ],
+    "removed": []
+  },
+  "full_suite": {
+    "runner": "node scripts/cc_suite.mjs <tree> <out.json> 2",
+    "before": {
+      "tree": "13.69.0",
+      "files": 110,
+      "tests": 1824,
+      "pass": 1766,
+      "fail": 41,
+      "skipped": 17
+    },
+    "after": {
+      "tree": "13.70.0",
+      "files": 112,
+      "tests": 1843,
+      "pass": 1785,
+      "fail": 41,
+      "skipped": 17
+    },
+    "executed_delta": {
+      "src/tests/wo-2026-12-15-01-render-gateway.test.js": "+16, all pass",
+      "src/tests/wo-2026-12-15-01-write-record.test.js": "+3, all pass"
+    },
+    "net_new_failures": 0,
+    "every_other_file": "identical counts and failure names"
+  },
+  "mutation_runner": {
+    "scripts/verify-wo-2026-12-15-01-render-mutations.mjs": "20/20 red, controls green",
+    "all_connector_verifiers": "run_verifiers sweep: every verifier's summary identical to 13.69.0, plus the new one at 20/20"
+  },
+  "queued_not_done": [
+    "C-B2 (the next render registers) is for the deployed service.",
+    "The admin key now reaches scripts run from the Ava scripts folder, which script_write can write: stated at the ruling.",
+    "module_write's overwrite guard is unchanged: it still asks for Brian's confirmation before force: true on an existing file.",
+    "src/tests/module-ledger.test.js C-LEDGER-ENTRY and C-LEDGER-READABLE are red in the 13.69.0 baseline (r1.ledger is absent from the reply); carried, not repaired here.",
+    "fillSpecIdentity uses resolveSessionIdentity, as personality_write does: the gateway's per-call identity first, then the connector's own session context. A direct MCP call with no identity is bound to the connector's current session user."
+  ],
+  "line_endings": "src/tools/render-tools.js, src/tools/skill-content.js and src/server-http.js keep CRLF; edits were made with exact-once, ending-preserving replacements."
+}
