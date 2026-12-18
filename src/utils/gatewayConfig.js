@@ -139,7 +139,10 @@ const NO_USER_RE = /no user_id in spec/i;
  * R-B1, R-B4: what a renderer's sidebar_registration means, in a state that
  * cannot be read as an environment gap when it is not one. Pure.
  *
- *   registered                     the script registered the document
+ *   registered                     the script registered the document (read_back says whether it was read back)
+ *   not_read_back                  the script reported it registered, and the read-back could not be made (v13.72.0)
+ *   not_found                      the script reported it registered, and no row with its id was read back (v13.72.0)
+ *   not_in_sidebar                 the row was read back, and the sidebar list does not hold it (v13.72.0)
  *   not_configured                 the connector holds neither name, and nothing resembling them
  *   configured_under_another_name  a name is missing, and a resembling name is present
  *   granted_but_unseen             the connector holds both and passed them, and the script still
@@ -162,8 +165,28 @@ export function diagnoseSidebarRegistration( reg, ctx = {} ) {
   if ( ! reg || typeof reg !== 'object' ) {
     return { state: 'not_reported', statement: 'The renderer returned no sidebar_registration, so whether the document was registered is not known.' };
   }
+  // v13.72.0 (WORK-ORDER-2026-12-18-02 R1): a registration counts only once it has been read back
+  // (src/utils/sidebarReadBack.js). The states below name what was read and what was not.
+  const rb = reg.read_back && typeof reg.read_back === 'object' ? reg.read_back : null;
   if ( reg.registered === true ) {
-    return { state: 'registered', statement: 'The document was registered in the user\'s sidebar.', granted: cfg.configured };
+    if ( rb && rb.read === true ) {
+      const where = `${ rb.store && rb.store.table ? rb.store.table : 'ti_documents' }${ rb.store && rb.store.database ? ` (database ${ rb.store.database })` : '' }`;
+      return { state: 'registered', read_back: true, granted: cfg.configured, store: rb.store || null,
+        statement: `The document was registered in the user's sidebar and read back from it: row ${ reg.id } in ${ where }, `
+          + `listed for user ${ rb.scope ? rb.scope.user_id : '?' }, tenant ${ rb.scope ? rb.scope.tenant_id : '?' }.` };
+    }
+    return { state: 'registered', read_back: false, granted: cfg.configured,
+      statement: 'The renderer reports the document registered in the user\'s sidebar. It has not been read back.' };
+  }
+  if ( reg.script_reported && reg.script_reported.registered === true && rb ) {
+    const state = rb.read !== true ? 'not_read_back' : ( ! rb.found ? 'not_found' : 'not_in_sidebar' );
+    return {
+      state, granted: cfg.configured, read: rb.read === true, found: rb.read === true ? !! rb.found : null,
+      listed: rb.read === true && rb.found ? !! ( rb.sidebar && rb.sidebar.listed ) : null,
+      ...( rb.sidebar && Array.isArray( rb.sidebar.not_listed_because ) ? { not_listed_because: rb.sidebar.not_listed_because } : {} ),
+      ...( rb.cause ? { cause: rb.cause } : {} ),
+      statement: `Not counted as registered: ${ reg.reason || 'the registration was not read back' }`,
+    };
   }
   const reason = typeof reg.reason === 'string' ? reg.reason : ( typeof reg.error === 'string' ? reg.error : '' );
   if ( NO_USER_RE.test( reason ) ) {

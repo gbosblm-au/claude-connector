@@ -53,9 +53,10 @@ const MUTATIONS = [
     '    if ( cfg.similar_present.length ) {', '    if ( false ) {' ),
   m( B, 'R-B4', 'no user_id reads as a gateway fault', 'registered, not reported and no_user_id', GC,
     'const NO_USER_RE = /no user_id in spec/i;', 'const NO_USER_RE = /no such reason/i;' ),
+  // v13.72.0 (WORK-ORDER-2026-12-18-02 R1): the diagnosis now reads the read-back registration; anchor follows.
   m( B, 'R-B4', 'the render reply carries no diagnosis', 'not configured on the connector', RT,
-    '      sidebar_registration_diagnosis: diagnoseSidebarRegistration( envelope?.sidebar_registration,',
-    '      sidebar_registration_unused: diagnoseSidebarRegistration( envelope?.sidebar_registration,' ),
+    '      sidebar_registration_diagnosis: diagnoseSidebarRegistration( registration,',
+    '      sidebar_registration_unused: diagnoseSidebarRegistration( registration,' ),
   // "Code grant to renderers"
   m( B, 'Grant', 'the renderer is not granted the gateway', 'Code grant to renderers', RT,
     '  const env = buildScriptEnv( { outputDir, scriptKey: scriptFile, extra: rendererGatewayEnv() } );',

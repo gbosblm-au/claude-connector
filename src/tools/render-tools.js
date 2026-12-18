@@ -111,6 +111,7 @@ import { buildScriptEnv } from '../utils/scriptEnv.js';
 // a document in the sidebar; the diagnosis of what the registration reported (R-B1, R-B4); and the session identity a
 // spec without user_id is bound to.
 import { rendererGatewayEnv, resolveGatewayConfig, diagnoseSidebarRegistration } from '../utils/gatewayConfig.js';
+import { verifySidebarRegistration } from '../utils/sidebarReadBack.js';
 import { resolveSessionIdentity } from './ti-tools-client.js';
 // v13.39.0 (TENAX-2026-10-15-01 H-4): every process launch passes the self-termination guard.
 import { assertLaunchAllowed } from '../utils/processGuard.js';
@@ -1505,6 +1506,20 @@ async function handleSpecRender( cfg, input, context = null ) {
         } );
     }
 
+    // v13.72.0 (WORK-ORDER-2026-12-18-02 R1): the registration the script reported is read back by its id,
+    // with the signed links attached to the row (the script registered before they existed). registered reads
+    // true only when the sidebar's own list holds the row (src/utils/sidebarReadBack.js).
+    const downloadUrl = primary ? primary.download_url : links[ 0 ].download_url;
+    const previewUrl = ( primary && primary.preview_url ) || ( preview && preview.preview_url ) || undefined;
+    let sessionTenant = null;
+    try { const who = resolveSessionIdentity( context, null ); sessionTenant = who && who.tenantId ? who.tenantId : null; } catch { /* no session */ }
+    const registration = await verifySidebarRegistration( envelope?.sidebar_registration, {
+      userId: isPlainObject( spec ) ? spec.user_id : undefined,
+      tenantId: ( isPlainObject( spec ) && spec.tenant_id !== undefined && spec.tenant_id !== null && String( spec.tenant_id ).trim() !== '' )
+        ? spec.tenant_id : sessionTenant,
+      downloadUrl, previewUrl,
+    } );
+
     return mcp( {
       ok: true,
       tool,
@@ -1516,17 +1531,19 @@ async function handleSpecRender( cfg, input, context = null ) {
       ...counts( spec ),
       file: primary ? primary.filename : links[ 0 ].filename,
       size_bytes: primary ? primary.size_bytes : links[ 0 ].size_bytes,
-      download_url: primary ? primary.download_url : links[ 0 ].download_url,
-      preview_url: ( primary && primary.preview_url ) || ( preview && preview.preview_url ) || undefined,
+      download_url: downloadUrl,
+      preview_url: previewUrl,
       download_links: links,
       download_warnings: warnings.length ? warnings : undefined,
-      renderer_contract: envelope || undefined,
+      // v13.72.0 (R1, C3): the contract's sidebar_registration is the read-back one, so no field of the reply says
+      // registered true for a registration that was not read back. The script's own claim is in script_reported.
+      renderer_contract: envelope ? ( envelope.sidebar_registration ? { ...envelope, sidebar_registration: registration } : envelope ) : undefined,
       // The renderer registers the document in the user's sidebar when the
       // spec carries a user_id. Surfacing the outcome means a silently skipped
       // registration is visible rather than being discovered later.
-      sidebar_registration: envelope?.sidebar_registration,
+      sidebar_registration: registration,
       // v13.70.0 (Part B, R-B1, R-B4): what the outcome means, in a state that cannot be read as an environment gap when it is not one.
-      sidebar_registration_diagnosis: diagnoseSidebarRegistration( envelope?.sidebar_registration,
+      sidebar_registration_diagnosis: diagnoseSidebarRegistration( registration,
         { config: resolveGatewayConfig( process.env, { quiet: true } ), userIdSource: filled.source } ),
       ...( filled.source === 'session' ? { user_id_from_session: true } : {} ),
       execution_time_ms: run.elapsed_ms,

@@ -88,6 +88,7 @@ import {
 // JSON contract as the renderers.
 // v13.70.0 (WORK-ORDER-2026-12-15-01 Part B, R-B1, R-B4): what an editor's sidebar_registration means.
 import { resolveGatewayConfig, diagnoseSidebarRegistration } from '../utils/gatewayConfig.js';
+import { verifySidebarRegistration } from '../utils/sidebarReadBack.js';
 import {
   scriptsBase,
   uploadsBase,
@@ -802,6 +803,12 @@ async function handleEdit( cfg, input ) {
     || onDisk[ 0 ]
     || null;
 
+  // v13.72.0 (WORK-ORDER-2026-12-18-02 R1): an editor's registration is read back by its id, as a renderer's is.
+  // The editors take no user or tenant of their own, so the scope is what the script reports it wrote.
+  const registration = await verifySidebarRegistration( envelope?.sidebar_registration, {
+    downloadUrl: primary ? primary.download_url : undefined, previewUrl: primary ? primary.preview_url : undefined,
+  } );
+
   return mcp( {
     ok: true,
     tool,
@@ -823,14 +830,14 @@ async function handleEdit( cfg, input ) {
     ...( ! readOnly && links.length === 0 && onDisk.length > 0
       ? { download_url_unavailable: 'The edit completed and the file was written, but no download URL could be built. Set CONNECTOR_URL on the connector service.' }
       : {} ),
-    editor_contract: envelope || undefined,
+    editor_contract: envelope ? ( envelope.sidebar_registration ? { ...envelope, sidebar_registration: registration } : envelope ) : undefined,
     // The docx editor skips sidebar registration when GATEWAY_URL or
     // GATEWAY_ADMIN_KEY are unset, and the edit still succeeds (spec section
     // 8). Surfacing the outcome means a skipped registration is visible rather
     // than being mistaken for a failed edit.
-    sidebar_registration: envelope?.sidebar_registration,
+    sidebar_registration: registration,
     // v13.70.0 (Part B): the state the outcome means. Since 13.70.0 runRenderer passes both names when the connector holds them.
-    ...( envelope && envelope.sidebar_registration ? { sidebar_registration_diagnosis: diagnoseSidebarRegistration( envelope.sidebar_registration,
+    ...( envelope && envelope.sidebar_registration ? { sidebar_registration_diagnosis: diagnoseSidebarRegistration( registration,
       { config: resolveGatewayConfig( process.env, { quiet: true } ), userIdSource: null } ) } : {} ),
     execution_time_ms: run.elapsed_ms,
     ...ignoredField,
@@ -1109,6 +1116,13 @@ export async function handleHomeworkRender( input = {} ) {
       || null;
     const primary = byExt( '.docx' ) || links[ 0 ] || onDisk[ 0 ];
     const preview = byExt( '.html' );
+    // v13.72.0 (WORK-ORDER-2026-12-18-02 R1): read back by its id, with the signed links attached to the row.
+    const registration = await verifySidebarRegistration( envelope?.sidebar_registration, {
+      userId: isPlainObject( spec ) ? spec.user_id : undefined,
+      tenantId: isPlainObject( spec ) ? spec.tenant_id : undefined,
+      downloadUrl: primary.download_url || undefined,
+      previewUrl: primary.preview_url || ( preview && preview.preview_url ) || undefined,
+    } );
 
     return mcp( {
       ok: true,
@@ -1127,8 +1141,10 @@ export async function handleHomeworkRender( input = {} ) {
         : {} ),
       ...( envelope && envelope.question_count !== undefined ? { question_count: envelope.question_count } : {} ),
       ttl_days: isPlainObject( spec ) ? spec.ttl_days : undefined,
-      renderer_contract: envelope || undefined,
-      sidebar_registration: envelope?.sidebar_registration,
+      renderer_contract: envelope ? ( envelope.sidebar_registration ? { ...envelope, sidebar_registration: registration } : envelope ) : undefined,
+      sidebar_registration: registration,
+      ...( registration ? { sidebar_registration_diagnosis: diagnoseSidebarRegistration( registration,
+        { config: resolveGatewayConfig( process.env, { quiet: true } ), userIdSource: null } ) } : {} ),
       execution_time_ms: run.elapsed_ms,
       ...ignoredField,
     } );

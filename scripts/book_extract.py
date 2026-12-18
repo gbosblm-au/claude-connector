@@ -7,8 +7,8 @@ TIP-BOOK-001 Sections 5 and 6. Connector v13.21.0.
 WHAT THIS DOES, AND THE ONE THING IT MUST NEVER DO
 ===========================================================================
 
-Turns a PDF, EPUB or text file into chapters plus the unsplit raw text, as
-JSON on stdout. The gateway stores it; the model never sees it.
+Turns a PDF, EPUB, MOBI or text file into chapters plus the unsplit raw text,
+as JSON on stdout. The gateway stores it; the model never sees it.
 
 Section 5.2's closing paragraph is the governing rule, and it is worth
 restating because every shortcut in text extraction violates it:
@@ -86,7 +86,7 @@ content was found" even when nothing looked; the gateway records the marking
 as books.margin_marking.
 
 Usage:
-    book_extract.py --path FILE [--format pdf|epub|txt] [--max-pages N]
+    book_extract.py --path FILE [--format pdf|epub|mobi|txt] [--max-pages N]
                     [--images count|describe] [--image-max-bytes N]
                     [--image-payload-budget N]
     book_extract.py --stdin --format txt
@@ -100,6 +100,7 @@ import io
 import json
 import os
 import re
+import struct
 import sys
 import zipfile
 from collections import Counter
@@ -661,8 +662,16 @@ def extract_epub(path, images=None):
     # Documents shorter than MIN_CHAPTER_CHARS are folded into the previous
     # one, because a spine is full of cover pages, title pages, copyright
     # notices and dedications, and each is its own document.
+    return strip_nul(body), {"documents": len(ordered), "spine_sections": fold_sections(parts)}
+
+
+def fold_sections(parts):
+    """Documents into sections, folding a short one into the one before.
+
+    v13.71.0: lifted out of extract_epub unchanged, so a MOBI's page-break
+    parts are folded by the same rule as an EPUB's spine documents."""
     sections = []
-    for name, text in zip(ordered, parts):
+    for text in parts:
         if sections and len(text) < MIN_CHAPTER_CHARS:
             sections[-1]["content"] += "\n\n" + text
         else:
@@ -670,7 +679,7 @@ def extract_epub(path, images=None):
 
     for section in sections:
         section["content"] = strip_nul(section["content"])
-    return strip_nul(body), {"documents": len(ordered), "spine_sections": sections}
+    return sections
 
 
 def epub_title(text):
@@ -685,6 +694,448 @@ def epub_title(text):
         if stripped and len(stripped) <= 80:
             return stripped
     return None
+
+
+# ===========================================================================
+# MOBI (v13.71.0)
+# ===========================================================================
+#
+# A MOBI file is a Palm database: a 78-byte header, a table of record offsets,
+# then the records. Record 0 holds the PalmDOC header (compression, text
+# length, the number of text records, encryption) and, in a BOOKMOBI file, the
+# MOBI header and its EXTH metadata. The book's text is records 1 to N,
+# compressed one record at a time. The images are later records, which the
+# markup names by index.
+#
+# The text is HTML (Mobipocket's own dialect), so it goes through the same
+# strip_html as an EPUB document, and it is split where the publisher put a
+# page break (<mbp:pagebreak/>): each break-delimited part is a document, as
+# an EPUB's spine document is, and parts shorter than MIN_CHAPTER_CHARS fold
+# into the one before (fold_sections, shared with extract_epub).
+#
+# A file written for both readers (a "combination" file, KF7 then a BOUNDARY
+# record then KF8) is read from its KF7 part: one linear stream of markup in
+# reading order. A KF8-only file (format version 8 in record 0) holds each of
+# its HTML files as a skeleton followed by that file's fragments, so it is
+# split where each file's <html> opens; the fragments are already in reading
+# order, and only the skeleton's shell tags stand before them.
+#
+# A TEXtREAd file (plain PalmDOC) is usually text, not markup: it is stored as
+# text and split by the same heading heuristic as a .txt. One that carries a
+# <body> is markup and goes the markup way.
+#
+# Nothing here needs a library: the container is struct, the two compressions
+# are below, and the result reuses the EPUB path from the markup onward.
+
+MOBI_PDB_TYPES = (b"BOOKMOBI", b"TEXtREAd")
+MOBI_PDB_HEADER = 78
+MOBI_COMPRESSION = {1: "none", 2: "palmdoc", 17480: "huff_cdic"}
+MOBI_ENCODINGS = {1252: "cp1252", 65001: "utf-8"}
+MOBI_EXTH_AUTHOR = 100
+MOBI_EXTH_UPDATED_TITLE = 503
+MOBI_PAGEBREAK = re.compile(r"(?i)<mbp:pagebreak\b[^>]*>")
+KF8_FILE_START = re.compile(r"(?i)<html\b")
+MOBI_MARKUP = re.compile(r"(?i)<body\b")
+HEAD_END = re.compile(r"(?i)</head\s*>")
+MOBI_IMG = re.compile(r"(?is)<img\b[^>]*>")
+KINDLE_EMBED = re.compile(r"(?i)^kindle:embed:([0-9A-V]+)")
+MOBI_IMAGE_SIGNATURES = (
+    (b"\xff\xd8\xff", ".jpg"),
+    (b"GIF87a", ".gif"),
+    (b"GIF89a", ".gif"),
+    (b"\x89PNG\r\n\x1a\n", ".png"),
+    (b"BM", ".bmp"),
+)
+
+
+def pdb_records(data):
+    """The (start, end) byte span of every record in a Palm database.
+
+    Refuses a file whose offsets do not run forward inside it: a record table
+    that points outside the file is a damaged upload, and reading through it
+    would decode bytes that are not the book."""
+    if len(data) < MOBI_PDB_HEADER:
+        fail("unreadable_file", "The MOBI file is too short to hold a Palm database header.",
+             bytes=len(data))
+    count = struct.unpack_from(">H", data, 76)[0]
+    table_end = MOBI_PDB_HEADER + 8 * count
+    if count < 1 or table_end > len(data):
+        fail("unreadable_file", "The MOBI file's record table is damaged.",
+             records=count, bytes=len(data))
+    offsets = [struct.unpack_from(">L", data, MOBI_PDB_HEADER + 8 * i)[0] for i in range(count)]
+    spans = []
+    for i, start in enumerate(offsets):
+        end = offsets[i + 1] if i + 1 < count else len(data)
+        if start < table_end or start > end or end > len(data):
+            fail("unreadable_file", "The MOBI file's record %d runs outside the file." % i,
+                 record=i, start=start, end=end, bytes=len(data))
+        spans.append((start, end))
+    return spans
+
+
+def palmdoc_decompress(data):
+    """PalmDOC (LZ77) decompression, one text record.
+
+    0x01-0x08: that many literal bytes follow. 0x00 and 0x09-0x7F: the byte
+    itself. 0x80-0xBF: with the next byte, an 11-bit distance and a 3-bit
+    length (3 to 10) copied from the output already written. 0xC0-0xFF: a
+    space followed by the byte XOR 0x80."""
+    out = bytearray()
+    i, n = 0, len(data)
+    while i < n:
+        c = data[i]
+        i += 1
+        if 1 <= c <= 8:
+            out += data[i:i + c]
+            i += c
+        elif c < 0x80:
+            out.append(c)
+        elif c >= 0xC0:
+            out.append(0x20)
+            out.append(c ^ 0x80)
+        else:
+            if i >= n:
+                break
+            pair = ((c << 8) | data[i]) & 0x3FFF
+            i += 1
+            distance, length = pair >> 3, (pair & 7) + 3
+            if distance == 0 or distance > len(out):
+                raise ValueError("PalmDOC back-reference %d beyond %d bytes written"
+                                 % (distance, len(out)))
+            for _ in range(length):
+                out.append(out[-distance])
+    return bytes(out)
+
+
+class HuffCdic:
+    """Mobipocket's HUFF/CDIC compression.
+
+    The HUFF record holds a 256-entry table keyed on the next eight bits of
+    input (code length, whether that length is final, and the code's ceiling)
+    and, for longer codes, a floor and ceiling per length. Each code indexes a
+    phrase in the CDIC records; a phrase not yet expanded is itself compressed
+    with the same tables and is expanded once, then kept."""
+
+    def __init__(self, huff, cdics):
+        if huff[0:8] != b"HUFF\x00\x00\x00\x18":
+            raise ValueError("the HUFF record has no HUFF header")
+        off1, off2 = struct.unpack_from(">LL", huff, 8)
+        self.dict1 = []
+        for v in struct.unpack_from(">256L", huff, off1):
+            codelen, term, ceiling = v & 0x1F, v & 0x80, v >> 8
+            if codelen == 0:
+                raise ValueError("a HUFF table entry has code length 0")
+            self.dict1.append((codelen, term, ((ceiling + 1) << (32 - codelen)) - 1))
+        dict2 = struct.unpack_from(">64L", huff, off2)
+        self.mincode = [0] + [m << (32 - k) for k, m in enumerate(dict2[0::2], start=1)]
+        self.maxcode = [((0 + 1) << 32) - 1] + [((m + 1) << (32 - k)) - 1
+                                              for k, m in enumerate(dict2[1::2], start=1)]
+        self.phrases = []
+        for cdic in cdics:
+            if cdic[0:8] != b"CDIC\x00\x00\x00\x10":
+                raise ValueError("a CDIC record has no CDIC header")
+            total, bits = struct.unpack_from(">LL", cdic, 8)
+            n = min(1 << bits, total - len(self.phrases))
+            for off in struct.unpack_from(">%dH" % n, cdic, 16):
+                blen = struct.unpack_from(">H", cdic, 16 + off)[0]
+                self.phrases.append([cdic[18 + off:18 + off + (blen & 0x7FFF)], bool(blen & 0x8000)])
+        self.depth = 0
+
+    def unpack(self, data):
+        """Decompress one record (or one phrase)."""
+        self.depth += 1
+        if self.depth > 32:
+            raise ValueError("HUFF/CDIC phrases nest more than 32 deep")
+        try:
+            bits_left = len(data) * 8
+            padded = data + b"\x00" * 8
+            pos, n = 0, 32
+            x = struct.unpack_from(">Q", padded, pos)[0]
+            out = bytearray()
+            while True:
+                if n <= 0:
+                    pos += 4
+                    x = struct.unpack_from(">Q", padded, pos)[0]
+                    n += 32
+                code = (x >> n) & 0xFFFFFFFF
+                codelen, term, ceiling = self.dict1[code >> 24]
+                if not term:
+                    while codelen < 32 and code < self.mincode[codelen]:
+                        codelen += 1
+                    ceiling = self.maxcode[codelen]
+                n -= codelen
+                bits_left -= codelen
+                if bits_left < 0:
+                    break
+                index = (ceiling - code) >> (32 - codelen)
+                if index >= len(self.phrases):
+                    raise ValueError("HUFF code names phrase %d of %d" % (index, len(self.phrases)))
+                entry = self.phrases[index]
+                if not entry[1]:
+                    entry[0] = self.unpack(entry[0])
+                    entry[1] = True
+                out += entry[0]
+            return bytes(out)
+        finally:
+            self.depth -= 1
+
+
+def mobi_trailing_size(record, flags):
+    """How many bytes at the end of a text record are not text.
+
+    The MOBI header's extra-data flags say which trailing entries each text
+    record carries. Every flag above bit 0 is an entry whose size is a
+    backward variable-width integer at the end of what remains; bit 0 is the
+    multibyte-character overlap, whose size is the low two bits of the last
+    remaining byte, plus one. They are removed before decompression."""
+    size = len(record)
+    total = 0
+
+    def entry_size(end):
+        value, shift = 0, 0
+        while end > 0:
+            byte = record[end - 1]
+            value |= (byte & 0x7F) << shift
+            shift += 7
+            end -= 1
+            if byte & 0x80 or shift >= 28:
+                break
+        return value
+
+    rest = flags >> 1
+    while rest:
+        if rest & 1:
+            total += entry_size(size - total)
+        rest >>= 1
+    if flags & 1 and size - total > 0:
+        total += (record[size - total - 1] & 0x3) + 1
+    return min(total, size)
+
+
+def mobi_header(rec0):
+    """The fields of record 0 this extractor reads. A TEXtREAd record 0 is the
+    16-byte PalmDOC header alone; a BOOKMOBI one carries the MOBI header."""
+    if len(rec0) < 16:
+        fail("unreadable_file", "The MOBI file's first record is too short to hold its header.")
+    compression, _, text_length, record_count, _, encryption = struct.unpack_from(">HHLHHH", rec0, 0)
+    head = {"compression": compression, "text_length": text_length,
+            "record_count": record_count, "encryption": encryption,
+            "mobi": False, "encoding": 1252, "version": None, "extra_flags": 0,
+            "first_image": None, "huff_offset": 0, "huff_count": 0,
+            "title": None, "author": None}
+    if len(rec0) < 0x84 or rec0[16:20] != b"MOBI":
+        return head
+    header_length, _, encoding, _, version = struct.unpack_from(">LLLLL", rec0, 20)
+    head.update({"mobi": True, "encoding": encoding, "version": version,
+                 "first_image": struct.unpack_from(">L", rec0, 0x6C)[0],
+                 "huff_offset": struct.unpack_from(">L", rec0, 0x70)[0],
+                 "huff_count": struct.unpack_from(">L", rec0, 0x74)[0]})
+    if header_length >= 0xE4 and version >= 5 and len(rec0) >= 0xF4:
+        head["extra_flags"] = struct.unpack_from(">H", rec0, 0xF2)[0]
+    codec = MOBI_ENCODINGS.get(encoding, "cp1252")
+    name_offset, name_length = struct.unpack_from(">LL", rec0, 0x54)
+    if name_length and name_offset + name_length <= len(rec0):
+        head["title"] = rec0[name_offset:name_offset + name_length].decode(codec, errors="replace") or None
+    exth_flags = struct.unpack_from(">L", rec0, 0x80)[0]
+    start = 16 + header_length
+    if exth_flags & 0x40 and rec0[start:start + 4] == b"EXTH" and start + 12 <= len(rec0):
+        count = struct.unpack_from(">L", rec0, start + 8)[0]
+        at = start + 12
+        for _ in range(count):
+            if at + 8 > len(rec0):
+                break
+            kind, length = struct.unpack_from(">LL", rec0, at)
+            if length < 8 or at + length > len(rec0):
+                break
+            value = rec0[at + 8:at + length].decode(codec, errors="replace")
+            if kind == MOBI_EXTH_UPDATED_TITLE and value:
+                head["title"] = value
+            elif kind == MOBI_EXTH_AUTHOR and value and not head["author"]:
+                head["author"] = value
+            at += length
+    return head
+
+
+class MobiImages:
+    """The image records of a MOBI, named like files in an archive, so the
+    EPUB image path (ImageCollector.epub_document) reads them unchanged.
+
+    The markup names an image by its 1-based index from the header's first
+    image record: recindex="00003" in KF7, src="kindle:embed:0003" (base 32)
+    in KF8. Only records whose bytes open with an image signature are named;
+    a reference to anything else reads as asset_missing."""
+
+    def __init__(self, data, spans, first_image):
+        self.data = data
+        self.spans = spans
+        self.first = first_image
+        self.names = {}
+
+    def name_for(self, index):
+        if not self.first or self.first == 0xFFFFFFFF or index < 1:
+            return None
+        record = self.first + index - 1
+        if record >= len(self.spans):
+            return None
+        start, end = self.spans[record]
+        head = self.data[start:min(end, start + 8)]
+        for signature, ext in MOBI_IMAGE_SIGNATURES:
+            if head.startswith(signature):
+                name = "images/%05d%s" % (index, ext)
+                self.names[name] = record
+                return name
+        return None
+
+    def namelist(self):
+        return list(self.names)
+
+    def read(self, name):
+        start, end = self.spans[self.names[name]]
+        return self.data[start:end]
+
+
+def mobi_image_sources(markup, images):
+    """The markup with each image's record named as a src the archive
+    adapter answers. Only image tags change, and strip_html removes every tag
+    whole, so the text computed from the result is the text of the original."""
+    def rewrite(m):
+        tag = m.group(0)
+        attrs = tag_attributes(tag)
+        index = None
+        if attrs.get("recindex", "").strip().isdigit():
+            index = int(attrs["recindex"].strip())
+        else:
+            embed = KINDLE_EMBED.match(attrs.get("src", ""))
+            if embed:
+                index = int(embed.group(1), 32)
+        if index is None:
+            return tag
+        name = images.name_for(index) or "images/%05d.missing" % index
+        bare = re.sub(r"""(?i)\s(?:src|recindex)\s*=\s*(?:"[^"]*"|'[^']*'|[^\s>]+)""", "", tag)
+        return re.sub(r"(?i)^<img\b", '<img src="%s"' % name, bare)
+    return MOBI_IMG.sub(rewrite, markup)
+
+
+def extract_mobi(path, images=None):
+    """Decode a MOBI (or a plain PalmDOC) and extract its text.
+
+    `images` is an ImageCollector, or None, exactly as for extract_epub."""
+    try:
+        with open(path, "rb") as handle:
+            data = handle.read()
+    except Exception as exc:  # noqa: BLE001
+        fail("unreadable_file", "The MOBI file could not be read: %s" % exc)
+
+    container = data[60:68]
+    if container not in MOBI_PDB_TYPES:
+        fail("unreadable_file",
+             "This is not a MOBI file: its Palm database type is %r, not BOOKMOBI or TEXtREAd."
+             % container.decode("latin-1"))
+    spans = pdb_records(data)
+    record = lambda i: data[spans[i][0]:spans[i][1]]  # noqa: E731
+
+    head = mobi_header(record(0))
+    # Record 0's own header decides which text is read. A KF7 header (format
+    # version below 8) is read from its own text records even when a KF8 part
+    # follows a BOUNDARY record: the KF7 part is the whole book as one linear
+    # stream. A KF8 header in record 0 is a KF8-only file.
+    kf8 = bool(head["mobi"] and head["version"] and head["version"] >= 8)
+
+    if head["encryption"]:
+        fail("drm_protected",
+             "This MOBI is DRM-protected (encryption type %d), so its text cannot be read. "
+             "Ingest a DRM-free copy (an EPUB or MOBI without DRM)." % head["encryption"],
+             encryption=head["encryption"])
+
+    compression = MOBI_COMPRESSION.get(head["compression"])
+    if compression is None:
+        fail("unreadable_file", "This MOBI uses compression type %d, which is not PalmDOC, "
+             "HUFF/CDIC or uncompressed." % head["compression"], compression=head["compression"])
+
+    first_text, last_text = 1, head["record_count"]
+    if head["record_count"] < 1 or last_text >= len(spans):
+        fail("unreadable_file", "The MOBI header names %d text records; the file holds %d records."
+             % (head["record_count"], len(spans)), records=len(spans))
+
+    huff = None
+    if compression == "huff_cdic":
+        try:
+            start = head["huff_offset"]
+            huff = HuffCdic(record(start), [record(start + k) for k in range(1, head["huff_count"])])
+        except Exception as exc:  # noqa: BLE001
+            fail("unreadable_file", "The MOBI's HUFF/CDIC tables could not be read: %s" % exc)
+
+    raw = bytearray()
+    for i in range(first_text, last_text + 1):
+        chunk = record(i)
+        if head["extra_flags"]:
+            chunk = chunk[:len(chunk) - mobi_trailing_size(chunk, head["extra_flags"])]
+        try:
+            if compression == "palmdoc":
+                raw += palmdoc_decompress(chunk)
+            elif compression == "huff_cdic":
+                raw += huff.unpack(chunk)
+            else:
+                raw += chunk
+        except Exception as exc:  # noqa: BLE001
+            fail("unreadable_file", "Text record %d of the MOBI could not be decompressed: %s" % (i, exc),
+                 record=i, compression=compression)
+    raw = bytes(raw[:head["text_length"]]) if head["text_length"] else bytes(raw)
+    codec = MOBI_ENCODINGS.get(head["encoding"], "cp1252")
+    # errors="replace", as for an EPUB: a replacement character is visible
+    # damage that can be found later; a dropped byte is not.
+    text = raw.decode(codec, errors="replace")
+
+    meta = {"container": container.decode("ascii"), "compression": compression,
+            "mobi_version": head["version"], "text_encoding": codec,
+            "text_records": head["record_count"],
+            "title_in_file": head["title"], "author_in_file": head["author"]}
+
+    if not head["mobi"] and not MOBI_MARKUP.search(text):
+        # TEXtREAd with no markup: plain text. The heading heuristic splits it,
+        # as for .txt. A TEXtREAd that carries a <body> is markup, and is read
+        # as markup below (the PalmDOC container does not say which it holds).
+        meta["sections_from"] = "plain_text"
+        if len(text.strip()) < MIN_BOOK_CHARS:
+            fail("no_extractable_text", "No readable text was found in this MOBI.",
+                 extracted_chars=len(text.strip()))
+        return strip_nul(text), meta
+
+    if kf8:
+        starts = [m.start() for m in KF8_FILE_START.finditer(text)]
+        if not starts or starts[0] != 0:
+            starts = [0] + starts
+        documents = [text[a:b] for a, b in zip(starts, starts[1:] + [len(text)])]
+        meta["sections_from"] = "kf8_files"
+    else:
+        documents = MOBI_PAGEBREAK.split(text)
+        meta["sections_from"] = "mbp_pagebreak"
+    meta["documents"] = len(documents)
+
+    adapter = MobiImages(data, spans, head["first_image"]) if images is not None else None
+    parts = []
+    for k, markup in enumerate(documents, start=1):
+        # A blank line after </head>, added and nothing removed: a KF8 file's
+        # <title> is followed directly by <body> with no whitespace between,
+        # and strip_html would otherwise run the title into the first word of
+        # the text ("Part AThe lamplighter"). The title stays, on its own line.
+        markup = HEAD_END.sub(lambda m: m.group(0) + "\n\n", markup)
+        if adapter is not None:
+            markup = mobi_image_sources(markup, adapter)
+        chunk = strip_html(markup)
+        if images is not None:
+            images.epub_document(adapter, "part%04d.html" % k, markup, chunk, bool(chunk.strip()))
+        if chunk.strip():
+            parts.append(chunk)
+    if images is not None:
+        images.epub_finish()
+
+    body = "\n\n".join(parts)
+    if len(body.strip()) < MIN_BOOK_CHARS:
+        fail("no_extractable_text", "No readable text was found in this MOBI.",
+             documents=len(documents))
+    meta["spine_sections"] = fold_sections(parts)
+    return strip_nul(body), meta
 
 
 def extract_txt(path):
@@ -1458,7 +1909,7 @@ def main():
     parser = argparse.ArgumentParser(description="Extract book text for the Reading Vault.")
     parser.add_argument("--path", help="File to extract.")
     parser.add_argument("--stdin", action="store_true", help="Read text from stdin.")
-    parser.add_argument("--format", choices=["pdf", "epub", "txt", "paste"])
+    parser.add_argument("--format", choices=["pdf", "epub", "mobi", "txt", "paste"])
     parser.add_argument("--max-pages", type=int, default=None)
 
     # ── The two arguments script_execute always supplies ─────────────────
@@ -1523,14 +1974,19 @@ def run(args, out_stream):
         fmt = args.format
         if not fmt:
             ext = os.path.splitext(args.path)[1].lower()
-            fmt = {".pdf": "pdf", ".epub": "epub"}.get(ext, "txt")
+            fmt = {".pdf": "pdf", ".epub": "epub", ".mobi": "mobi"}.get(ext, "txt")
 
+        # v13.71.0: 68 bytes rather than 4, so a Palm database's type (bytes
+        # 60 to 67) is read too. A MOBI under another name (.azw, .prc, or a
+        # .txt) is a MOBI by its content, as a misnamed PDF is a PDF.
         with open(args.path, "rb") as handle:
-            signature = handle.read(4)
+            signature = handle.read(68)
         if signature[:4] == b"%PDF":
             fmt = "pdf"
         elif signature[:2] == b"PK" and fmt != "epub":
             fmt = "epub"
+        elif signature[60:68] in MOBI_PDB_TYPES:
+            fmt = "mobi"
 
         if image_mode and not args.headings:
             images = ImageCollector(
@@ -1541,12 +1997,16 @@ def run(args, out_stream):
             body, meta = extract_pdf(args.path, args.max_pages, images)
         elif fmt == "epub":
             body, meta = extract_epub(args.path, images)
+        elif fmt == "mobi":
+            body, meta = extract_mobi(args.path, images)
         else:
             body, meta = extract_txt(args.path)
 
     # An EPUB's spine is authoritative, so it is used in preference to the text
     # heuristic. The heuristic remains for PDFs and plain text, which carry no
-    # structure at all.
+    # structure at all. v13.71.0: a MOBI's page-break parts arrive here the same
+    # way (extract_mobi, spine_sections); a TEXtREAd MOBI is plain text and
+    # carries none.
     spine = meta.pop("spine_sections", None) if isinstance(meta, dict) else None
     # v13.46.0 (A5): the margin marked at extraction travels beside the body.
     margin_items = meta.pop("margin_items", None) if isinstance(meta, dict) else None

@@ -1,0 +1,52 @@
+{
+ "version": "13.72.0",
+ "previous": "13.71.0",
+ "request": "Brian, Fri 2026-12-18 16:18: WORK-ORDER-2026-12-18-02 (The Registration That Reports True), 'can you diagnose and implement a fix'. Diagnosis reported first (Part G); rulings the same day: 'R1 + R2, plus the links', 'One release'.",
+ "scope": "R1, connector half: every sidebar registration a script reports as true is read back through Gateway 2.445.0 before it counts, with the signed links attached to the row; registered false with the reason otherwise.",
+ "deploy": "Deploy Gateway 2.445.0 first. No new dependency, no volume script.",
+ "companion_release": "Gateway 2.445.0.",
+ "changed_files": {
+  "modified": [
+   "package.json",
+   "scripts/verify-wo-2026-12-15-01-render-mutations.mjs",
+   "src/tests/render-tools.test.js",
+   "src/tests/wo-2026-12-15-01-render-gateway.test.js",
+   "src/tools/edit-tools.js",
+   "src/tools/render-tools.js",
+   "src/utils/gatewayConfig.js"
+  ],
+  "added": [
+   "CHANGELOG-v13.72.0.md",
+   "DELIVERY-v13.72.0.json",
+   "scripts/verify-wo-2026-12-18-02-mutations.mjs",
+   "src/tests/helpers/readback-gateway.js",
+   "src/tests/wo-2026-12-18-02-readback.test.js",
+   "src/utils/sidebarReadBack.js"
+  ],
+  "removed": []
+ },
+ "verification": {
+  "baseline": "Connector 13.71.0 as delivered: cc-1371.json, 113 files, 1855 tests, 1797 pass, 41 fail, 17 skipped",
+  "after": {
+   "files": 114,
+   "tests": 1870,
+   "pass": 1812,
+   "fail": 41,
+   "skipped": 17
+  },
+  "executed_delta": "+15, all from the new src/tests/wo-2026-12-18-02-readback.test.js; render-tools.test.js 74, edit-tools.test.js 50 and wo-2026-12-15-01-render-gateway.test.js 16 run the same counts as before, all passing after their four assertions follow R1",
+  "net_new_failures": "none; the 41 baseline failures are carried, identical by name",
+  "mutations": {
+   "scripts/verify-wo-2026-12-18-02-mutations.mjs": "17 of 17 red. First run 15 of 17: two probes named 'C-RB-FALSE (F1)', which node's --test-name-pattern reads as a regular expression, so they ran another test; re-targeted to an exact test name, then red (P7)",
+   "scripts/verify-wo-2026-12-15-01-render-mutations.mjs": "20 of 20 red after one anchor followed the read-back registration",
+   "anchor sweep": "every other verifier's anchors found on 13.72.0 exactly as on 13.71.0"
+  },
+  "not_verified": [
+   "the read-back against the real gateway (driven against a local stand-in on a real HTTP port that answers in readBackRegistration's shape)"
+  ]
+ },
+ "queued_not_done": [
+  "doc_common.register_document (on the volume) is unchanged and was not read",
+  "fillSpecIdentity does not fill the tenant when a spec names a user and no tenant; the read-back reports where the row landed"
+ ]
+}

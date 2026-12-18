@@ -2685,7 +2685,8 @@ const UPLOAD_EXT_DOCUMENTS = [
   '.xlsx', '.xls', '.xlsm', '.xltx',
   '.pptx', '.ppt', '.potx',
   '.odt', '.ods', '.odp',
-  '.rtf', '.epub',
+  // v13.71.0: a MOBI book, read by scripts/book_extract.py (extract_mobi).
+  '.rtf', '.epub', '.mobi',
 ];
 
 /** Raster and vector images. */

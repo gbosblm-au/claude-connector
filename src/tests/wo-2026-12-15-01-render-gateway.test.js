@@ -24,6 +24,9 @@ import {
   GATEWAY_URL_KEY, GATEWAY_URL_ALIAS, GATEWAY_ADMIN_KEY_KEY,
 } from '../utils/gatewayConfig.js';
 import { handleDocumentRender, dispatchRenderTool, fillSpecIdentity } from '../tools/render-tools.js';
+// v13.72.0 (WORK-ORDER-2026-12-18-02 R1): a registration counts only once it is read back, so the tests that
+// expect one registered run against a local stand-in for the gateway's read-back route.
+import { startReadBackGateway } from './helpers/readback-gateway.js';
 
 const HERE = dirname( fileURLToPath( import.meta.url ) );
 const SRC = join( HERE, '..' );
@@ -59,7 +62,7 @@ if spec.get("user_id") in (None, ""):
 elif not os.environ.get("GATEWAY_URL") or not os.environ.get("GATEWAY_ADMIN_KEY"):
     reg = {"registered": False, "reason": "GATEWAY_URL and/or GATEWAY_ADMIN_KEY environment variables are not set"}
 else:
-    reg = {"registered": True, "user_id": spec.get("user_id"), "tenant_id": spec.get("tenant_id")}
+    reg = {"registered": True, "id": "596", "user_id": spec.get("user_id"), "tenant_id": spec.get("tenant_id")}
 seen = {"gateway_url": os.environ.get("GATEWAY_URL"), "admin_key_len": len(os.environ.get("GATEWAY_ADMIN_KEY", "")),
         "canary": "SECRET_CANARY" in os.environ, "client_key": "TS_CLIENT_API_KEY" in os.environ}
 print(json.dumps({"success": True, "file": name, "filename": name, "download_files": [name],
@@ -195,18 +198,23 @@ describe( 'the diagnosis (R-B1, R-B4)', () => {
 
 describe( 'the render path, driven', () => {
   test( '"Code grant to renderers": the renderer sees both names and registers; no other secret reaches it', async () => {
-    process.env.GATEWAY_URL = 'https://gw.example/';
-    process.env.GATEWAY_ADMIN_KEY = 'admin-key-0123';
-    process.env.TS_CLIENT_API_KEY = 'tenant-key';
-    process.env.SECRET_CANARY = 'must-not-reach-the-child';
-    const body = payload( await handleDocumentRender( { spec: spec( 'Granted', { user_id: 38 } ) } ) );
-    assert.equal( body.ok, true );
-    assert.equal( body.sidebar_registration.registered, true );
-    assert.equal( body.renderer_contract.seen.gateway_url, 'https://gw.example' );
-    assert.equal( body.renderer_contract.seen.admin_key_len, 'admin-key-0123'.length );
-    assert.equal( body.renderer_contract.seen.canary, false );
-    assert.equal( body.renderer_contract.seen.client_key, false );
-    assert.equal( body.sidebar_registration_diagnosis.state, 'registered' );
+    const gw = await startReadBackGateway( { adminKey: 'admin-key-0123' } );
+    try {
+      process.env.GATEWAY_URL = `${ gw.url }/`;
+      process.env.GATEWAY_ADMIN_KEY = 'admin-key-0123';
+      process.env.TS_CLIENT_API_KEY = 'tenant-key';
+      process.env.SECRET_CANARY = 'must-not-reach-the-child';
+      const body = payload( await handleDocumentRender( { spec: spec( 'Granted', { user_id: 38, tenant_id: 'truesource' } ) } ) );
+      assert.equal( body.ok, true );
+      assert.equal( body.sidebar_registration.registered, true );
+      assert.equal( body.sidebar_registration.read_back.read, true, 'registered only after a read-back (v13.72.0)' );
+      assert.equal( body.renderer_contract.seen.gateway_url, gw.url );
+      assert.equal( body.renderer_contract.seen.admin_key_len, 'admin-key-0123'.length );
+      assert.equal( body.renderer_contract.seen.canary, false );
+      assert.equal( body.renderer_contract.seen.client_key, false );
+      assert.equal( body.sidebar_registration_diagnosis.state, 'registered' );
+      assert.equal( body.sidebar_registration_diagnosis.read_back, true );
+    } finally { await gw.close(); }
   } );
 
   test( 'not configured on the connector: nothing is passed, and the diagnosis says not_configured, naming both keys', async () => {
@@ -218,21 +226,29 @@ describe( 'the render path, driven', () => {
   } );
 
   test( '"Fill from session": a spec without user_id is bound to the call\'s identity, with its tenant', async () => {
-    process.env.GATEWAY_URL = 'https://gw.example';
-    process.env.GATEWAY_ADMIN_KEY = 'k';
-    const body = payload( await dispatchRenderTool( 'document_render', { spec: spec( 'Session' ) }, { tenant_id: 'truesource', user_id: '42' } ) );
-    assert.equal( body.sidebar_registration.registered, true );
-    assert.equal( body.sidebar_registration.user_id, '42' );
-    assert.equal( body.sidebar_registration.tenant_id, 'truesource' );
-    assert.equal( body.user_id_from_session, true );
+    const gw = await startReadBackGateway( { adminKey: 'k' } );
+    try {
+      process.env.GATEWAY_URL = gw.url;
+      process.env.GATEWAY_ADMIN_KEY = 'k';
+      const body = payload( await dispatchRenderTool( 'document_render', { spec: spec( 'Session' ) }, { tenant_id: 'truesource', user_id: '42' } ) );
+      assert.equal( body.sidebar_registration.registered, true );
+      assert.equal( body.sidebar_registration.user_id, '42' );
+      assert.equal( body.sidebar_registration.tenant_id, 'truesource' );
+      assert.equal( body.user_id_from_session, true );
+      assert.deepEqual( [ gw.state.requests[ 0 ].body.user_id, gw.state.requests[ 0 ].body.tenant_id ], [ 42, 'truesource' ],
+        'read back in the session\'s sidebar' );
+    } finally { await gw.close(); }
   } );
 
   test( 'a spec that names its user_id is left as it is, whatever the session says', async () => {
-    process.env.GATEWAY_URL = 'https://gw.example';
-    process.env.GATEWAY_ADMIN_KEY = 'k';
-    const body = payload( await dispatchRenderTool( 'document_render', { spec: spec( 'Named', { user_id: 7 } ) }, { tenant_id: 't', user_id: '42' } ) );
-    assert.equal( body.sidebar_registration.user_id, 7 );
-    assert.equal( 'user_id_from_session' in body, false );
+    const gw = await startReadBackGateway( { adminKey: 'k' } );
+    try {
+      process.env.GATEWAY_URL = gw.url;
+      process.env.GATEWAY_ADMIN_KEY = 'k';
+      const body = payload( await dispatchRenderTool( 'document_render', { spec: spec( 'Named', { user_id: 7 } ) }, { tenant_id: 't', user_id: '42' } ) );
+      assert.equal( body.sidebar_registration.user_id, 7 );
+      assert.equal( 'user_id_from_session' in body, false );
+    } finally { await gw.close(); }
   } );
 
   test( 'no identity anywhere: no_user_id, named as not a gateway fault', async () => {

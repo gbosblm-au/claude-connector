@@ -162,7 +162,7 @@ contract = {"success": True, "slug": slug, "file": name, "filename": name,
             "sidebar_registration": {"registered": False, "reason": "No user_id in spec"}}
 
 if spec.get("user_id") is not None:
-    contract["sidebar_registration"] = {"registered": True, "user_id": spec.get("user_id"),
+    contract["sidebar_registration"] = {"registered": True, "id": "701", "user_id": spec.get("user_id"),
                                         "tenant_id": spec.get("tenant_id", "ava")}
 
 ${ preview ? `preview_name = slug + ".html"
@@ -1248,10 +1248,20 @@ describe( 'verified renderer contracts', () => {
     withUser.user_id = 42;
     withUser.tenant_id = 'truesource';
 
-    const body = payload( await handleDocumentRender( { spec: withUser } ) );
+    // v13.72.0 (WORK-ORDER-2026-12-18-02 R1, C3): with no gateway admin route on the connector the registration
+    // cannot be read back, so it is reported not registered, with the script's own claim kept beside it.
+    const savedGw = {};
+    for ( const k of [ 'GATEWAY_URL', 'TS_TENANT_GATEWAY_URL', 'GATEWAY_ADMIN_KEY' ] ) { savedGw[ k ] = process.env[ k ]; delete process.env[ k ]; }
+    let body;
+    try { body = payload( await handleDocumentRender( { spec: withUser } ) ); }
+    finally { for ( const [ k, v ] of Object.entries( savedGw ) ) { if ( undefined === v ) delete process.env[ k ]; else process.env[ k ] = v; } }
     assert.equal( body.ok, true );
-    assert.equal( body.sidebar_registration.registered, true );
+    assert.equal( body.sidebar_registration.registered, false );
+    assert.deepEqual( body.sidebar_registration.script_reported, { registered: true, id: '701' } );
     assert.equal( body.sidebar_registration.user_id, 42 );
+    assert.equal( body.sidebar_registration.read_back.cause, 'not_configured' );
+    assert.equal( body.sidebar_registration_diagnosis.state, 'not_read_back' );
+    assert.equal( body.renderer_contract.sidebar_registration.registered, false, 'no field says registered true unread' );
 
     const without = payload( await handleDocumentRender( { spec: docSpec( 'Unregistered', 2 ) } ) );
     assert.equal( without.sidebar_registration.registered, false,

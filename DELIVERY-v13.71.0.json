@@ -1,0 +1,45 @@
+{
+ "version": "13.71.0",
+ "previous": "13.70.0",
+ "request": "Brian, Fri 2026-12-18 15:26: 'can you add support to attach EPUB and MOBI type files to tenax. Drag and drop works but does not show the file until the conversation is sent. Attach function hides these file types so they are not visible on the drive.' Ruled the same day for MOBI: 'Attach and read'.",
+ "scope": "Read MOBI books in scripts/book_extract.py (PalmDOC, HUFF/CDIC, uncompressed; KF7, KF8 and TEXtREAd; DRM refused by name; images placed) and record .mobi as a known upload type.",
+ "deploy": "Copy scripts/book_extract.py to the connector volume (SCRIPTS_DIR, /data/skill/ava/scripts by default); script_execute runs the volume copy. Standard library only, no new dependency. src/server-http.js needs the ordinary redeploy.",
+ "companion_release": "Gateway 2.444.0 (stores source_format mobi) and ts-client-gateway 5.305.0 (attach EPUB and MOBI).",
+ "correction": "Before building I told Brian the connector refuses .mobi uploads. It does not: since 13.29.0 uploadExtensionAllowed refuses only the executable denylist. A .mobi was stored; it could not be read.",
+ "changed_files": {
+  "modified": [
+   "package.json",
+   "scripts/book_extract.py",
+   "src/server-http.js"
+  ],
+  "added": [
+   "CHANGELOG-v13.71.0.md",
+   "DELIVERY-v13.71.0.json",
+   "scripts/verify-mobi-mutations.mjs",
+   "src/tests/book-extract-mobi.test.js",
+   "src/tests/fixtures/make_mobi_books.py"
+  ],
+  "removed": []
+ },
+ "verification": {
+  "baseline": "13.70.0 as delivered, re-run fresh before the change: cc_suite.mjs 112 files, 1843 tests, 1785 pass, 41 fail, 17 skipped (identical per file to the run recorded at 13.70.0)",
+  "after": {
+   "files": 113,
+   "tests": 1855,
+   "pass": 1797,
+   "fail": 41,
+   "skipped": 17
+  },
+  "executed_delta": "+12, all from the new src/tests/book-extract-mobi.test.js (12 pass); no other file changed",
+  "net_new_failures": "none; the 41 baseline failures are carried, identical by name",
+  "mutations": "scripts/verify-mobi-mutations.mjs: 26 of 26 red, controls green. First run 25 of 26: 'kindle:embed is read in base 10' read green because the same-size edit left Python's bytecode cache valid in the scratch copy; re-targeted to change the line's length, then red (P7)",
+  "real_files": "Twelve real MOBI files, none shipped (libmobi tests/samples and the mobi package's tests/demo.mobi): PalmDOC UTF-8 and Windows-1252, uncompressed, TEXtREAd, HUFF/CDIC, KF8-only, combination files, a 5.17 million character dictionary all read with no replacement character; the HUFF/CDIC sample's raw text is identical to the uncompressed copy of the same book; two DRM samples refused drm_protected; two samples under 200 characters refused no_extractable_text. The one with images (sample-multimedia) places its image exactly",
+  "epub_unchanged": "the three EPUB fixtures built by make_image_books.py extract byte-identically to 13.70.0 with --images describe",
+  "cross_check_not_run": "a cross-check against the KindleUnpack port (pip package mobi 0.4.1) was blocked in this environment and was not run"
+ },
+ "queued_not_done": [
+  "KF8 reassembly from SKEL/FRAG indexes (files are split at each <html>; text order is right, a skeleton's shell stands before its content)",
+  "Images in a TEXtREAd that carries markup are not read",
+  "scripts/mutation-verifier.mjs lets Python write bytecode in the scratch copy: a same-size mutation of a .py file written within a second of the control run runs stale bytecode and reads green (seen once here, re-targeted); setting PYTHONDONTWRITEBYTECODE in runProbe would close it"
+ ]
+}
