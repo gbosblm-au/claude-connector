@@ -605,6 +605,7 @@ export async function handleProfileWritePerson(args = {}, context = null) {
         reason: changeNote || 'profile_write_person',
         source: 'ai_auto',
         baseRevision,
+        writer: 'connector:profile_write_person',
       });
       postgres = {
         attempted: true, ok: true, changed: res.changed === true, revision: res.revision,
@@ -622,7 +623,8 @@ export async function handleProfileWritePerson(args = {}, context = null) {
         ...payloadShape,
       };
       if (body && body.message) postgres.message = body.message;
-      for (const k of ['missing_sections', 'extra_sections', 'protected_sections']) if (body && Array.isArray(body[k])) postgres[k] = body[k];
+      for (const k of ['missing_sections', 'extra_sections', 'protected_sections', 'duplicate_sections']) if (body && Array.isArray(body[k])) postgres[k] = body[k];
+      if (body && typeof body.next_step === 'string' && body.next_step) postgres.next_step = body.next_step;
       for (const k of ['current_revision']) if (body && body[k] !== undefined) postgres[k] = body[k];
       log('warn', `profile_write_person: Postgres write failed (${postgres.outcome}); nothing written to PROFILES.md: ${err.message}`);
       return mcpText({
@@ -638,7 +640,13 @@ export async function handleProfileWritePerson(args = {}, context = null) {
             : postgres.missing_sections
               ? `The gateway refused a replace that would delete: ${postgres.missing_sections.map(h => `"${h}"`).join(', ')}. `
                 + 'Record new observations with the gateway\'s personality_write (mode "append_section" or "calibration") instead.'
-              : 'Retry when the gateway is reachable.'),
+              // 13.73.0 (WORK-ORDER-2026-12-20-01 C5): a refusal is not an
+              // outage. The gateway was reached and said why, and sending the
+              // same write again gets the same answer.
+              : /^refused_/.test(String(postgres.outcome))
+                ? `The gateway refused it (${postgres.outcome})${postgres.message ? `: ${postgres.message}` : '.'}`
+                  + (postgres.next_step && !String(postgres.message || '').includes(postgres.next_step) ? ` ${postgres.next_step}` : '')
+                : 'Retry when the gateway is reachable.'),
       }, true);
     }
   }

@@ -29,8 +29,9 @@ const FALLBACK = { file: PR,
 const MUTATIONS = [
   { claim: 'R12', name: 'a failed Postgres write falls back to the volume (unreachable)', pattern: 'writes nothing and says so when Postgres is unreachable', edits: [ FALLBACK ] },
   { claim: 'R12', name: 'a failed Postgres write falls back to the volume (refused)', pattern: 'reports a gateway refusal as it came', edits: [ FALLBACK ] },
+  // CHANGED (13.73.0, WORK-ORDER-2026-12-20-01): the anchor follows the code; what is mutated is the same.
   { claim: 'R14', name: 'the refused sections are not passed through', pattern: 'reports a gateway refusal as it came',
-    edits: [ { file: PR, find: "      for (const k of ['missing_sections', 'extra_sections', 'protected_sections']) if (body && Array.isArray(body[k])) postgres[k] = body[k];\n", replace: '' } ] },
+    edits: [ { file: PR, find: "      for (const k of ['missing_sections', 'extra_sections', 'protected_sections', 'duplicate_sections']) if (body && Array.isArray(body[k])) postgres[k] = body[k];\n", replace: '' } ] },
   { claim: 'R10', name: 'the refusal code is replaced by a generic error', pattern: 'reports a gateway refusal as it came',
     edits: [ { file: PR, find: "        outcome: (body && (body.outcome || body.error)) || (err.status ? 'error' : 'unreachable'),", replace: "        outcome: err.status ? 'error' : 'unreachable'," } ] },
   // CHANGED (13.59.0, WORK-ORDER-2026-12-13-03 Part E): a skipped Postgres write is

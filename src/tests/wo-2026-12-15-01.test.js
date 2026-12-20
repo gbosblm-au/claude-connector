@@ -85,7 +85,7 @@ describe( 'R4: personality_write writes only the gateway row', () => {
     assert.notEqual( r.isError, true, JSON.stringify( out ) );
     assert.equal( sent.length, 1 );
     assert.equal( sent[ 0 ].url, 'https://gw.example/ti-tools/profile-write' );
-    assert.deepEqual( sent[ 0 ].body, { tenant_id: 'truesource', user_id: '7', mode: 'merge', content: '## Tone\nWarm.', reason: 'tone observed', source: 'ai_auto' } );
+    assert.deepEqual( sent[ 0 ].body, { tenant_id: 'truesource', user_id: '7', mode: 'merge', content: '## Tone\nWarm.', reason: 'tone observed', source: 'ai_auto', writer: 'connector:personality_write' } );   // CHANGED (13.73.0, WORK-ORDER-2026-12-20-01 C5): the body names the writer
     assert.deepEqual( [ out.written, out.outcome, out.store, out.revision ], [ true, 'written', 'gateway_postgres', 27 ] );
     assert.equal( readFileSync( PERSONALITY, 'utf8' ), STALE, 'PERSONALITY.md was written' );
   } );
@@ -99,7 +99,7 @@ describe( 'R4: personality_write writes only the gateway row', () => {
 
   test( 'the legacy observation form is an append_section', async () => {
     const out = parse( await SM.handlePersonalityWrite( { observation: 'Notices pauses.', observation_label: 'On pauses' }, CTX ) );
-    assert.deepEqual( sent[ 0 ].body, { tenant_id: 'truesource', user_id: '7', mode: 'append_section', content: 'Notices pauses.', section: 'On pauses', reason: 'personality_write observation: On pauses', source: 'ai_auto' } );
+    assert.deepEqual( sent[ 0 ].body, { tenant_id: 'truesource', user_id: '7', mode: 'append_section', content: 'Notices pauses.', section: 'On pauses', reason: 'personality_write observation: On pauses', source: 'ai_auto', writer: 'connector:personality_write' } );
     assert.match( out.legacy_form, /append_section/ );
   } );
 

@@ -130,7 +130,7 @@ export async function profileReadRemote(tenantId, userId) {
  * @throws on network / non-2xx responses; err.status and err.body carry the
  *   gateway's answer (a 409 refusal names its outcome).
  */
-export async function profileWriteRemote({ tenantId, userId, mode, content, section, reason, source, baseRevision, removeSections, calibration }) {
+export async function profileWriteRemote({ tenantId, userId, mode, content, section, reason, source, baseRevision, removeSections, calibration, writer }) {
   const body = { tenant_id: tenantId, user_id: userId, mode, content, section, reason, source };
   if (baseRevision !== undefined && baseRevision !== null) body.base_revision = baseRevision;
   // 13.69.0 (WORK-ORDER-2026-12-15-01): optional, for personality_write. The
@@ -139,6 +139,10 @@ export async function profileWriteRemote({ tenantId, userId, mode, content, sect
   // profile_write_person's calls are unchanged.
   if (Array.isArray(removeSections)) body.remove_sections = removeSections;
   if (calibration && typeof calibration === 'object' && !Array.isArray(calibration)) body.calibration = calibration;
+  // 13.73.0 (WORK-ORDER-2026-12-20-01 C5): which tool made the write, kept in
+  // the gateway's revision history from Gateway 2.450.0. An older gateway
+  // ignores it.
+  if (writer) body.writer = writer;
   const { status, ok, json } = await callGateway("POST", "/ti-tools/profile-write", { body });
   if (!ok) {
     const err = new Error(`profile-write failed: HTTP ${status}`);

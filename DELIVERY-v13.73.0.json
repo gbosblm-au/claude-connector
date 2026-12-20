@@ -1,0 +1,53 @@
+{
+ "version": "13.73.0",
+ "previous": "13.72.0",
+ "request": "Brian, Sun 2026-12-20 08:51: WORK-ORDER-2026-12-20-01 (the writer that appends), 'can you please implement the attached work order?'.",
+ "scope": "C3 and C5, connector half: both tools that write a person's profile name themselves as the writer, personality_write takes mode remove_duplicate, and a refusal comes back with the gateway's reason and next step.",
+ "deploy": "Deploy Gateway 2.450.0 (migration 0145) first. No new dependency, no volume script.",
+ "companion_release": "Gateway 2.450.0.",
+ "changed_files": {
+  "modified": [
+   "package.json",
+   "scripts/verify-wo-2026-12-12-04-mutations.mjs",
+   "scripts/verify-wo-2026-12-12-05-mutations.mjs",
+   "scripts/verify-wo-2026-12-15-01-mutations.mjs",
+   "src/tests/always-load-census.test.js",
+   "src/tests/wo-2026-12-15-01.test.js",
+   "src/tools/profiles.js",
+   "src/tools/skill-modular.js",
+   "src/tools/ti-tools-client.js"
+  ],
+  "added": [
+   "CHANGELOG-v13.73.0.md",
+   "DELIVERY-v13.73.0.json",
+   "scripts/verify-wo-2026-12-20-01-mutations.mjs",
+   "src/tests/wo-2026-12-20-01.test.js"
+  ],
+  "removed": []
+ },
+ "verification": {
+  "baseline": "Connector 13.72.0 as uploaded, npm install in a copy: 114 files, 1942 tests, 1869 pass, 45 fail, 17 skipped",
+  "after": {
+   "files": 115,
+   "tests": 1947,
+   "pass": 1874,
+   "fail": 45,
+   "skipped": 17
+  },
+  "after_note": "The run itself had 1873 pass and 46 fail: the pin on skill-modular.js's hash (always-load-census.test.js) was still 13.69.0's. Changed with a note, then 11 of 11.",
+  "executed_delta": "+5, all from src/tests/wo-2026-12-20-01.test.js. Every other file ran the same count.",
+  "net_new_failures": "none; the 45 of the baseline are carried, the same by name",
+  "mutations": {
+   "scripts/verify-wo-2026-12-20-01-mutations.mjs": "12 of 12 red",
+   "scripts/verify-wo-2026-12-12-04-mutations.mjs": "8 of 8 red",
+   "scripts/verify-wo-2026-12-12-05-mutations.mjs": "11 of 11 red",
+   "scripts/verify-wo-2026-12-15-01-mutations.mjs": "18 of 18 red"
+  },
+  "against_the_gateway": "The real handlers over HTTP against Gateway 2.450.0 and 2.449.0 on a real database. On 2.449.0 the new mode is refused and nothing is written."
+ },
+ "changed_pins": [
+  "src/tests/wo-2026-12-15-01.test.js: two request bodies carry writer",
+  "src/tests/always-load-census.test.js: the hash of skill-modular.js",
+  "scripts/verify-wo-2026-12-12-04, 12-05 and 15-01 -mutations.mjs: one anchor each follows the code"
+ ]
+}

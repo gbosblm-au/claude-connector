@@ -42,8 +42,9 @@ const MUTATIONS = [
     '  const { tenantId, userId } = resolveSessionIdentity(context, a);\n', '  const { tenantId, userId } = resolveSessionIdentity(null, a);\n' ),
   m( 'R4', 'a write with no user is sent anyway', T, 'no user: nothing is written anywhere', SM,
     '  if (!gatewayConfigured() || !tenantId || !userId) {\n', '  if (!gatewayConfigured() || !tenantId) {\n' ),
+  // CHANGED (13.73.0, WORK-ORDER-2026-12-20-01): the anchor follows the code; what is mutated is the same.
   m( 'R4', 'the write is not marked as the model\'s', T, 'with the call\'s tenant and user', SM,
-    "      reason, source: 'ai_auto',\n", "      reason, source: 'user_edit',\n" ),
+    "      reason, source: 'ai_auto', writer", "      reason, source: 'user_edit', writer" ),
   m( 'R4', 'a replace without base_revision is sent', T, 'replace without base_revision is refused', SM,
     "  if (mode === 'replace' && !hasBase) {\n", "  if (mode === 'replace' && !hasBase && false) {\n" ),
   m( 'R8', 'a discarded merge is reported as written', T, 'a discarded merge is reported as discarded', SM,

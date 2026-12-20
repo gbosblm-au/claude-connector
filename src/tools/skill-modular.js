@@ -1956,14 +1956,15 @@ export const personalityWriteToolDefinition = {
     'supplies them; a direct call may pass tenant_id and user_id); with no user, nothing is written. ' +
     'Same contract as the gateway\'s personality_write: mode replace (whole profile; requires base_revision, and ' +
     'remove_sections to delete a section), merge (adds missing ## sections; an existing heading is never overwritten), ' +
-    'append_section (one new ## section), or calibration (one Rapport calibration entry). Default merge. ' +
+    'append_section (one new ## section), calibration (one Rapport calibration entry), or remove_duplicate (removes an ' +
+    'extra copy of Session position or Rapport calibration by its position; needs only a reason). Default merge. ' +
     'Read `outcome`: no_change_superseded_by_merge means the text was DISCARDED (the sections are named in `discarded`), ' +
     'no_change_identical means it was already there. The legacy fields observation and observation_label are accepted ' +
     'as append_section (heading = observation_label, body = observation).',
   inputSchema: {
     type: 'object',
     properties: {
-      mode: { type: 'string', enum: ['replace', 'merge', 'append_section', 'calibration'], description: 'Default merge.' },
+      mode: { type: 'string', enum: ['replace', 'merge', 'append_section', 'calibration', 'remove_duplicate'], description: 'Default merge.' },
       content: { type: 'string', description: 'Profile text. For append_section, the body beneath the new heading.' },
       section: { type: 'string', description: 'Heading without "## "; required for append_section.' },
       reason: { type: 'string', description: 'One-line justification, stored in the revision history. Required.' },
@@ -2280,7 +2281,9 @@ export const PERSONALITY_FILE_RETIRED = Object.freeze({
   use_instead: 'personality_write (the gateway\'s, or the connector\'s, which writes the same per-user row), or the gateway admin route POST /admin/personality/write/:tenant_id/:user_id.',
 });
 
-const PERSONALITY_MODES = Object.freeze(['replace', 'merge', 'append_section', 'calibration']);
+// remove_duplicate: 13.73.0 (WORK-ORDER-2026-12-20-01 C5), needs Gateway 2.450.0. An older gateway answers it
+// with refused_invalid_request and writes nothing.
+const PERSONALITY_MODES = Object.freeze(['replace', 'merge', 'append_section', 'calibration', 'remove_duplicate']);
 
 /** One answer of personality_write, as MCP content. */
 function personalityAnswer(body, isError) {
@@ -2351,8 +2354,8 @@ export async function handlePersonalityWrite(args, context = null) {
 
   try {
     const res = await profileWriteRemote({
-      tenantId, userId, mode, content, section: mode === 'append_section' ? section : undefined,
-      reason, source: 'ai_auto',
+      tenantId, userId, mode, content: mode === 'remove_duplicate' ? undefined : content, section: mode === 'append_section' ? section : undefined,
+      reason, source: 'ai_auto', writer: 'connector:personality_write',
       baseRevision: hasBase ? a.base_revision : undefined,
       removeSections: Array.isArray(a.remove_sections) ? a.remove_sections : undefined,
       calibration: mode === 'calibration' ? a.calibration : undefined,
@@ -2365,10 +2368,13 @@ export async function handlePersonalityWrite(args, context = null) {
       updated_at: res.updated_at ?? null, added: Array.isArray(res.added) ? res.added : [], discarded,
       ...(res.removed ? { removed: res.removed } : {}),
       ...(res.calibration_line ? { calibration_line: res.calibration_line } : {}),
+      ...(Array.isArray(res.removed_copies) && res.removed_copies.length ? { removed_copies: res.removed_copies, kept_copy: res.kept_copy } : {}),
       ...(legacy ? { legacy_form: 'observation and observation_label were written as append_section' } : {}),
       note: res.outcome === 'no_change_superseded_by_merge'
         ? `DISCARDED: ${discarded.map((h) => `"${h}"`).join(', ') || 'the payload'} already exist with different text, and ${mode} never overwrites a heading. To change them, read the profile and send mode "replace" with base_revision.`
-        : written ? 'Written to the gateway\'s per-user profile row.' : 'No change: the row already holds this text.',
+        : res.outcome === 'no_change_no_duplicate' ? 'The profile holds no section twice, so there was nothing to remove.'
+          : mode === 'remove_duplicate' && written ? 'The extra copy was removed by its position and every other character was kept. removed_copies holds its exact text; the profile before this is in the revision history.'
+            : written ? 'Written to the gateway\'s per-user profile row.' : 'No change: the row already holds this text.',
     }, false);
   } catch (err) {
     const body = err && err.body && typeof err.body === 'object' ? err.body : null;
@@ -2376,7 +2382,8 @@ export async function handlePersonalityWrite(args, context = null) {
     log('warn', `personality_write: gateway row not written (${outcome}): ${err && err.message}`);
     const out = { written: false, outcome, store: 'gateway_postgres', status: (err && err.status) || null, error: err && err.message };
     if (body && body.message) out.message = body.message;
-    for (const k of ['missing_sections', 'extra_sections', 'protected_sections']) if (body && Array.isArray(body[k])) out[k] = body[k];
+    for (const k of ['missing_sections', 'extra_sections', 'protected_sections', 'duplicate_sections']) if (body && Array.isArray(body[k])) out[k] = body[k];
+    if (body && typeof body.next_step === 'string' && body.next_step) out.next_step = body.next_step;
     for (const k of ['base_revision', 'current_revision', 'revision']) if (body && body[k] !== undefined) out[k] = body[k];
     out.note = 'NOT WRITTEN. The gateway did not take this write, and no file is written in its place.';
     return personalityAnswer(out, true);

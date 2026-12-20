@@ -26,8 +26,9 @@ const GATE = 'scripts/mandatory-load-gate.mjs';
 const MUTATIONS = [
   { claim: 'R9', name: 'the replace carries only the person\'s section', pattern: 'the replace carries the whole row',
     edits: [ { file: PR, find: "    out = [...before, ...block.split('\\n'), ...(after.length ? ['', ...after] : [])].join('\\n').trimEnd();", replace: '    out = block;' } ] },
+  // CHANGED (13.73.0, WORK-ORDER-2026-12-20-01): the anchor follows the code; what is mutated is the same.
   { claim: 'R10', name: 'the replace is sent without base_revision', pattern: 'the replace carries the whole row',
-    edits: [ { file: PR, find: "        source: 'ai_auto',\n        baseRevision,\n      });", replace: "        source: 'ai_auto',\n      });" } ] },
+    edits: [ { file: PR, find: "        source: 'ai_auto',\n        baseRevision,\n", replace: "        source: 'ai_auto',\n" } ] },
   { claim: 'R10', name: 'the client drops base_revision', pattern: 'first write carries base_revision 0',
     edits: [ { file: CL, find: '  if (baseRevision !== undefined && baseRevision !== null) body.base_revision = baseRevision;\n', replace: '' } ] },
   { claim: 'R11', name: 'a failed read falls through to a replace', pattern: 'a failed read produces no replace',
