@@ -1,4 +1,4 @@
-// src/tests/wo-2026-12-02-04.test.js  (claude-connector v13.51.0, WORK-ORDER-2026-12-02-04; CHANGED 13.60.0)
+// src/tests/wo-2026-12-02-04.test.js  (claude-connector v13.51.0, WORK-ORDER-2026-12-02-04; CHANGED 13.60.0, 13.74.0)
 // ---------------------------------------------------------------------------
 // skill-modular.js: D1 (the access-filter crash), D2 (demotion_order and the
 // comments describing a sort), F1 (the recompile delta from the unmerged
@@ -104,6 +104,29 @@ const FULL_13_60_0_CHANGED = {
 };
 const EXPECTED = { ...FULL_13_50_0, ...FULL_13_59_0_CHANGED, ...FULL_13_60_0_CHANGED };
 
+/**
+ * CHANGED (13.74.0, WORK-ORDER-2026-12-21-01 Part E item 5): the compile
+ * orders what it selected by a stable key (every-compile modules first, then
+ * the rest, each by id; meta-self-check still last), not in candidate order.
+ * Selection, demotion and every module's bytes are unchanged, so the pins
+ * above stay as they were measured: the lists are compared in the stable
+ * key's order, and the compiled text is put back into the order each pin
+ * listed (module by module, from the files on the volume) before it is
+ * hashed against the pin. Nothing is re-measured on the code under test.
+ */
+const EVERY_COMPILE = new Set( [ 'meta-trigger', 'meta-self-check' ] );
+const PATHS = { 'meta-trigger': 'modules/meta/meta-trigger.md', garden: 'modules/garden/garden.md', soil: 'modules/garden/soil.md',
+  cooking: 'modules/cooking/cooking.md', mind: 'modules/philosophy/mind.md', review: 'modules/code-integrity/review.md', compost: 'modules/garden/compost.md' };
+const stableOrder = ( listed ) => [ ...SM.cacheOrder( listed.filter( ( id ) => id !== 'meta-self-check' ), EVERY_COMPILE ), ...( listed.includes( 'meta-self-check' ) ? [ 'meta-self-check' ] : [] ) ];
+const part = ( id ) => '\n\n' + readFileSync( join( root, 'skill', 'ava', PATHS[ id ] ), 'utf8' );
+/** The compiled text with its modules put back in the order `listed` gives; throws if the text is not CORE, the modules in the stable order, then the rest. */
+function inListedOrder( content, core, listed ) {
+  const mods = listed.filter( ( id ) => id !== 'meta-self-check' );
+  const now = core + stableOrder( mods ).map( part ).join( '' );
+  assert.ok( content.startsWith( now ), 'CORE, then the modules in the stable order, each the bytes of its file' );
+  return { modules: mods.map( part ).join( '' ), rest: content.slice( now.length ) };
+}
+
 describe( 'D1: standard and restricted compiles no longer throw', () => {
   test( 'criterion 1: a restricted compile returns a skill, filtered to the restricted prefixes', async () => {
     for ( const q of [ 'garden', 'philosophy of mind', 'debug this code', '.' ] ) {
@@ -111,7 +134,8 @@ describe( 'D1: standard and restricted compiles no longer throw', () => {
       assert.equal( r.isError, false, `${ q }: ${ r.body.error }` );
       assert.ok( r.body.content && r.body.content.startsWith( '# Core' ), q );
     }
-    assert.deepEqual( ( await compile( 'philosophy of mind', 'restricted' ) ).body.modules_loaded, [ 'mind', 'meta-trigger', 'meta-self-check' ] );
+    // CHANGED 13.74.0 (WO-2026-12-21-01 E5): the stable order; the same three modules.
+    assert.deepEqual( ( await compile( 'philosophy of mind', 'restricted' ) ).body.modules_loaded, [ 'meta-trigger', 'mind', 'meta-self-check' ] );
     assert.deepEqual( ( await compile( 'garden', 'restricted' ) ).body.modules_loaded, [ 'meta-trigger', 'meta-self-check' ], 'modules/garden/ is not a restricted prefix' );
   } );
 
@@ -121,7 +145,8 @@ describe( 'D1: standard and restricted compiles no longer throw', () => {
     assert.deepEqual( debug.body.modules_loaded, [ 'meta-trigger', 'meta-self-check' ], 'modules/code-integrity/ is blocked for standard' );
     const garden = await compile( 'garden', 'standard' );
     // CHANGED 13.60.0 (R1): the 13.60.0 expectation (soil is a tag-web arrival only).
-    assert.deepEqual( garden.body.modules_loaded, EXPECTED.garden[ 0 ], 'nothing else is blocked' );
+    // CHANGED 13.74.0 (WO-2026-12-21-01 E5): compared in the stable order.
+    assert.deepEqual( garden.body.modules_loaded, stableOrder( EXPECTED.garden[ 0 ] ), 'nothing else is blocked' );
   } );
 
   test( 'criterion 3: a full compile is byte-identical to 13.50.0 for every query: modules, demotions and the compiled text', async () => {
@@ -130,7 +155,8 @@ describe( 'D1: standard and restricted compiles no longer throw', () => {
     for ( const [ q, [ modules, demoted, sha, dropped = [] ] ] of Object.entries( EXPECTED ) ) {
       const r = await compile( q, 'full' );
       assert.equal( r.isError, false );
-      assert.deepEqual( r.body.modules_loaded, modules, `${ q }: modules_loaded` );
+      // CHANGED 13.74.0 (WO-2026-12-21-01 E5): the same modules, in the stable order.
+      assert.deepEqual( r.body.modules_loaded, stableOrder( modules ), `${ q }: modules_loaded` );
       assert.deepEqual( r.body.occupancy.truncation.demoted, demoted, `${ q }: demoted` );
       // CHANGED 13.69.0 (WORK-ORDER-2026-12-15-01 R3): the compile no longer
       // reads PERSONALITY.md, which this volume still carries. The 13.50.0
@@ -140,7 +166,9 @@ describe( 'D1: standard and restricted compiles no longer throw', () => {
       const core = body( 'Core', 5 );
       assert.ok( r.body.content.startsWith( core ), `${ q }: CORE first` );
       assert.ok( ! r.body.content.includes( 'Personality line' ), `${ q }: no personality text` );
-      const as1350 = core + '\n\n' + body( 'Personality', 2 ).trim() + r.body.content.slice( core.length );
+      // CHANGED 13.74.0 (WO-2026-12-21-01 E5): the modules are put back in the pin's order first.
+      const back = inListedOrder( r.body.content, core, modules );
+      const as1350 = core + '\n\n' + body( 'Personality', 2 ).trim() + back.modules + back.rest;
       assert.equal( sha16( as1350 ), sha, `${ q }: compiled text` );
       assert.deepEqual( r.body.selection_record.admission_gate.dropped.ids, dropped, `${ q }: dropped association_only` );
     }

@@ -1,0 +1,47 @@
+{
+ "version": "13.74.0",
+ "previous": "13.73.0",
+ "request": "Brian, Mon 2026-12-21 10:09: WORK-ORDER-2026-12-21-01 (The Axis Is Mutability), 'can you implement the attached work order.'",
+ "scope": "Part E item 5, connector half: the compile orders the modules it selected by a stable key, every-compile modules first, and returns module_order so the gateway can end its frozen block after them.",
+ "deploy": "Deploy Gateway 2.452.0 (migration 0146) first or after; each ignores what the other lacks. No new dependency, no volume script.",
+ "companion_release": "Gateway 2.452.0.",
+ "changed_files": {
+  "modified": [
+   "package.json",
+   "src/server-http.js",
+   "src/tests/always-load-census.test.js",
+   "src/tests/wo-2026-12-02-04.test.js",
+   "src/tools/skill-modular.js"
+  ],
+  "added": [
+   "CHANGELOG-v13.74.0.md",
+   "DELIVERY-v13.74.0.json",
+   "scripts/verify-wo-2026-12-21-01-mutations.mjs",
+   "src/tests/wo-2026-12-21-01.test.js"
+  ],
+  "removed": []
+ },
+ "verification": {
+  "baseline": "Connector 13.73.0 as delivered, run in an npm-installed copy before any change: 115 files, 1947 tests, 1874 pass, 45 fail, 17 skipped",
+  "after": {
+   "files": 116,
+   "tests": 1951,
+   "pass": 1878,
+   "fail": 45,
+   "skipped": 17
+  },
+  "after_note": "A run before the pins were changed had 49 fail: the hash of skill-modular.js (always-load-census.test.js) and three tests in wo-2026-12-02-04.test.js that compare modules_loaded in candidate order. Those were changed with notes, then the final run above.",
+  "executed_delta": "+4, all from src/tests/wo-2026-12-21-01.test.js. Every other file ran the same count, with the same failures by name.",
+  "net_new_failures": "none; the 45 of the baseline are carried, the same by name",
+  "selection_unchanged": "The 13.50.0 reference compiles of wo-2026-12-02-04.test.js still hash to their pinned values once each one's modules are put back in the order the pin listed, from the files on the volume.",
+  "mutations": {
+   "scripts/verify-wo-2026-12-21-01-mutations.mjs": "10 of 10 red",
+   "scripts/verify-wo-2026-12-02-04-mutations.mjs": "9 of 9 red",
+   "the other 21 scripts that touch skill-modular.js, server-http.js or a changed test": "all run. 18 entirely red (wo-2026-12-01-04: 9 of 9). verify-tenax-2026-10-15 (32 of 47), verify-tenax-2026-10-17-03 (8 of 12) and verify-module-files (74 of 75, WO-R5's anchor) fail the same claims when run on 13.73.0 in the same installed copy: pre-existing, carried"
+  }
+ },
+ "changed_pins": [
+  "src/tests/wo-2026-12-02-04.test.js: modules_loaded compared in the stable order; the compiled text put back in each pin's order before hashing",
+  "src/tests/always-load-census.test.js: the hash of skill-modular.js"
+ ]
+}

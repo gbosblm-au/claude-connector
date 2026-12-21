@@ -775,6 +775,26 @@ export function rankForAdmission(ids, earned, total) {
     || (at.get(a) - at.get(b)));
 }
 
+/** How cacheOrder orders: stated in the compile's reply. */
+export const CACHE_ORDER_KEY = 'every-compile modules first, then the rest; each group by module id, compared by UTF-16 code unit';
+
+/**
+ * The order the loaded modules are assembled in (v13.74.0, WORK-ORDER-2026-12-21-01
+ * Part E item 5). A stable key and nothing else: the same ids in any order
+ * give the same result. The comparison is by code unit, not localeCompare,
+ * whose order depends on the runtime's locale data. Duplicates are kept once.
+ * Pure.
+ *
+ * @param {string[]} ids
+ * @param {Set<string>} everyCompile  Modules admitted on every compile.
+ * @returns {string[]}
+ */
+export function cacheOrder(ids, everyCompile = new Set()) {
+  const byId = (a, b) => (a < b ? -1 : a > b ? 1 : 0);
+  const unique = [...new Set(ids)];
+  return [...unique.filter((id) => everyCompile.has(id)).sort(byId), ...unique.filter((id) => !everyCompile.has(id)).sort(byId)];
+}
+
 /**
  * Layer 6: the token ceiling (v13.59.0, WORK-ORDER-2026-12-13-03 Parts C, D).
  *
@@ -1438,7 +1458,17 @@ function compileSkill(query, contextHint, paths, personPrior = null, moduleAcces
 
 
   // Separate meta-self-check (always last)
-  const orderedIds = survivingIds.filter(id => id !== SELF_CHECK_ID);
+  // v13.74.0 (WORK-ORDER-2026-12-21-01 Part E item 5; 2026-12-18-03 F1): the
+  // order is by a stable key, not by score, selection or load order. First the
+  // modules every compile admits whatever the question (always_load or
+  // mandatory: true), then the rest, each group by module id. So the first
+  // group is the same bytes on every compile of an unchanged module set, and
+  // the gateway's frozen block can end after it. Selection is unchanged; only
+  // the order of what was selected. This is the one place the modules are
+  // ordered: the gateway cuts the compiled text where module_order says and
+  // does not reorder it.
+  const everyCompileIds = new Set((manifest.modules || []).filter((m) => m && (m.always_load || m.mandatory === true)).map((m) => m.id));
+  const orderedIds = cacheOrder(survivingIds.filter(id => id !== SELF_CHECK_ID), everyCompileIds);
 
   log('info', `skill-modular: compiled ${orderedIds.length + 1} modules (+ CORE + meta-self-check)`);
 
@@ -1602,6 +1632,14 @@ function compileSkill(query, contextHint, paths, personPrior = null, moduleAcces
   return {
     compiled,
     modules_loaded:          loadedList,
+    // v13.74.0 (WORK-ORDER-2026-12-21-01): how the loaded modules are ordered,
+    // and which of them every compile admits. The gateway's frozen block ends
+    // after CORE and those.
+    module_order: {
+      key:           CACHE_ORDER_KEY,
+      every_compile: loadedIds.filter((id) => everyCompileIds.has(id)),
+      selected:      loadedIds.filter((id) => !everyCompileIds.has(id)),
+    },
     // v13.67.0 (Amendment 1): selected, but no file was assembled.
     selected_without_file:   selectedWithoutFile,
     conditions_detected:     conditions,
@@ -2132,6 +2170,8 @@ export async function handleSkillCompile(args, context = null) {
           session_id: sessionId,
           conditions_detected:     result.conditions_detected,
           modules_loaded:          result.modules_loaded,
+          // v13.74.0 (WORK-ORDER-2026-12-21-01): the order and the every-compile group.
+          module_order:            result.module_order,
           // v13.67.0 (WO-2026-12-14-05 Amendment 1): selected, not assembled.
           selected_without_file:   result.selected_without_file,
           specialist_count:        result.specialist_count,

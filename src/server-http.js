@@ -4537,6 +4537,8 @@ app.post("/ti-skill-compile", async (req, res) => {
       specialist_count:    parsed.specialist_count || 0,
       line_count:          parsed.line_count       || 0,
       modules_loaded:      parsed.modules_loaded   || [],
+      // v13.74.0 (WORK-ORDER-2026-12-21-01): the module order and the every-compile group, for the gateway's frozen block.
+      module_order:        parsed.module_order     || null,
       session_id:          parsed.session_id       || session_id,
       conditions:          parsed.conditions_detected || [],
       person_prior_active: parsed.person_prior_active || false,

@@ -227,10 +227,13 @@ describe( 'scope: the compile files are the ones this release says they are', ()
   // sync is deleted and personality_write writes only the gateway's Postgres row. skill-occupancy.js is unchanged.
   // CHANGED (13.73.0, WORK-ORDER-2026-12-20-01 C5): personality_write gains mode remove_duplicate, names itself as
   // the writer and passes on the gateway's next step. The compile is untouched. skill-occupancy.js is unchanged.
-  test( 'skill-modular.js and skill-occupancy.js carry the 13.73.0 hashes', async () => {
+  // CHANGED (13.74.0, WORK-ORDER-2026-12-21-01 Part E item 5): the compile orders the modules it selected by a
+  // stable key (every-compile first, then the rest, each by id) and reports module_order. Selection is
+  // untouched (wo-2026-12-02-04's 13.50.0 pins still hold, put back in their order). skill-occupancy.js is unchanged.
+  test( 'skill-modular.js and skill-occupancy.js carry the 13.74.0 hashes', async () => {
     const { createHash } = await import( 'node:crypto' );
     const sha = ( rel ) => createHash( 'sha256' ).update( readFileSync( new URL( `../tools/${ rel }`, import.meta.url ) ) ).digest( 'hex' );
-    assert.equal( sha( 'skill-modular.js' ), '3eb6d5fbb9a314b781d892a7bf1981f3722b314f87b3652841f088f986b9880c' );
+    assert.equal( sha( 'skill-modular.js' ), 'ceb25a542367e194eb1fc9222fe1324b50ab97b4e34a8c49ee2aedba8afef30b' );
     assert.equal( sha( 'skill-occupancy.js' ), '7c8a82e15365094bca57bfef984e22a7129559c060e3f9c4b79e25cd1bc2f370' );
   } );
 } );
