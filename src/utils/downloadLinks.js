@@ -1,4 +1,12 @@
-// src/utils/downloadLinks.js  v1.0.0
+// src/utils/downloadLinks.js  v1.1.0   (claude-connector v13.75.0)
+//
+// v1.1.0 (WO-2026-12-22-01): every link to a .xlsx carries sheet_count and every
+// link to a .pptx carries slide_count, measured from the file itself, so a reply
+// that says how many sheets a workbook has can be checked against the link the
+// connector issued (the gateway's artefact claim check reads only tool replies).
+// And a file that changed in the downloads directory but cannot be given a link
+// (a name outside [A-Za-z0-9._-], or a folder) is now named in the warnings: it
+// used to be skipped without a word, so a script's output simply had no link.
 // ---------------------------------------------------------------------------
 // Server-side construction of document download and preview URLs.
 //
@@ -34,9 +42,10 @@
 // script-execute.js can use it without importing the HTTP server.
 // ---------------------------------------------------------------------------
 
-import { existsSync, readdirSync, statSync } from 'node:fs';
-import { extname } from 'node:path';
+import { existsSync, readdirSync, statSync, readFileSync } from 'node:fs';
+import { extname, join } from 'node:path';
 import { resolveContained, isSafeFilename } from './pathContainment.js';
+import { listZipMembers, readZipMember } from './zipCentralDirectory.js';
 // TNX-FEAT-SIGNEDURLS: per-file HMAC signatures replace the global token in
 // generated links. See src/utils/signedUrls.js.
 import { signedLinksEnabled, buildSignedQuery, linkExpirySeconds } from './signedUrls.js';
@@ -131,18 +140,35 @@ function downloadToken() {
 export function snapshotDownloads() {
   /** @type {Map<string, string>} */
   const snapshot = new Map();
+  // v1.1.0: what is in the directory and cannot be linked (an unsafe name, or a
+  // folder), with the same fingerprint, so buildDownloadLinks can name what
+  // changed there instead of passing over it. A property of the Map, so every
+  // existing caller keeps the Map it had.
+  /** @type {Map<string, string>} */
+  const unlinkable = new Map();
+  Object.defineProperty( snapshot, 'unlinkable', { value: unlinkable, enumerable: false } );
   const base = downloadsBase();
 
   if ( ! existsSync( base ) ) return snapshot;
 
   try {
     for ( const name of readdirSync( base ) ) {
-      if ( ! isSafeFilename( name ) ) continue;
+      if ( ! isSafeFilename( name ) ) {
+        // Read by lstat-free join, not resolveContained: the name is reported, never opened.
+        try {
+          const st = statSync( join( base, name ) );
+          unlinkable.set( name, `${ st.isDirectory() ? 'dir' : 'file' }:${ st.size }:${ st.mtimeMs }` );
+        } catch { /* raced with a delete */ }
+        continue;
+      }
       const full = resolveContained( base, name );
       if ( ! full ) continue;
       try {
         const st = statSync( full );
-        if ( ! st.isFile() ) continue;
+        if ( ! st.isFile() ) {
+          if ( st.isDirectory() ) unlinkable.set( name, `dir:${ st.size }:${ st.mtimeMs }` );
+          continue;
+        }
         snapshot.set( name, `${ st.size }:${ st.mtimeMs }` );
       } catch { /* raced with a delete; not our file */ }
     }
@@ -151,6 +177,86 @@ export function snapshotDownloads() {
   }
 
   return snapshot;
+}
+
+/** The largest file whose sheets or slides are counted; a larger one gets its link without a count. */
+export const MAX_MEASURED_BYTES = 64 * 1024 * 1024;
+
+/**
+ * v1.1.0: counts measured from the file, for the link object: sheet_count for
+ * a .xlsx (the <sheet> elements of xl/workbook.xml, hidden sheets included)
+ * and slide_count for a .pptx (its ppt/slides/slideN.xml members). An empty
+ * object when the file is another type, too large, or not a readable archive:
+ * a count is never guessed, and a missing count never costs the file its link.
+ *
+ * @param {string} full Absolute path, already contained.
+ * @param {string} filename
+ * @param {number} size
+ * @returns {{sheet_count?: number, slide_count?: number}}
+ */
+export function measuredCounts( full, filename, size ) {
+  const ext = extname( filename ).toLowerCase();
+  if ( '.xlsx' !== ext && '.pptx' !== ext ) return {};
+  if ( ! Number.isFinite( size ) || size <= 0 || size > MAX_MEASURED_BYTES ) return {};
+  try {
+    const buf = readFileSync( full );
+    const members = listZipMembers( buf );
+    if ( '.pptx' === ext ) {
+      const slides = members.filter( ( m ) => /^ppt\/slides\/slide\d+\.xml$/.test( m.name ) ).length;
+      return slides > 0 ? { slide_count: slides } : {};
+    }
+    const wb = members.find( ( m ) => 'xl/workbook.xml' === m.name );
+    if ( ! wb ) return {};
+    const xml = readZipMember( buf, wb ).toString( 'utf8' );
+    const block = xml.match( /<(?:[A-Za-z_][\w.-]*:)?sheets\b[^>]*>([\s\S]*?)<\/(?:[A-Za-z_][\w.-]*:)?sheets>/ );
+    if ( ! block ) return {};
+    const sheets = ( block[ 1 ].match( /<(?:[A-Za-z_][\w.-]*:)?sheet\b[^>]*>/g ) || [] ).length;
+    return sheets > 0 ? { sheet_count: sheets } : {};
+  } catch {
+    return {};
+  }
+}
+
+/**
+ * v1.1.0: a link-safe name to suggest for a name that cannot carry a link.
+ * @param {string} name
+ * @returns {string}
+ */
+function safeSuggestion( name ) {
+  const s = String( name ).replace( /[^A-Za-z0-9._-]+/g, '_' ).replace( /^_+|_+$/g, '' ).slice( 0, 200 );
+  return s && s !== '.' && s !== '..' ? s : 'output.bin';
+}
+
+/**
+ * v1.1.0: warnings for what changed in the downloads directory and cannot be
+ * linked. Only when `before` is a snapshotDownloads() result (it carries
+ * `unlinkable`); a caller that passed a plain Map gets none, rather than a
+ * warning for every file that was already there.
+ *
+ * @param {Map<string,string>} before
+ * @param {Map<string,string>} after
+ * @param {string[]} [declared] names the caller declared, warned about separately
+ * @returns {string[]}
+ */
+function unlinkableWarnings( before, after, declared = [] ) {
+  const was = before && before.unlinkable instanceof Map ? before.unlinkable : null;
+  const now = after && after.unlinkable instanceof Map ? after.unlinkable : null;
+  if ( ! was || ! now ) return [];
+  // A declared name gets its own warning from the declared-name check below.
+  const named = new Set( ( Array.isArray( declared ) ? declared : [] ).map( ( d ) => String( d || '' ).trim() ) );
+  const out = [];
+  for ( const [ name, fp ] of now ) {
+    if ( was.get( name ) === fp || named.has( name ) ) continue;
+    if ( fp.startsWith( 'dir:' ) ) {
+      out.push( `${ name }/: a folder in the downloads directory changed; files inside a folder get no link. `
+        + 'Write the file at the top of the downloads directory.' );
+    } else {
+      out.push( `${ name }: written to the downloads directory, but its name has characters a link cannot carry `
+        + `(only letters, digits, dot, dash and underscore); no link produced. Write it as ${ safeSuggestion( name ) }.` );
+    }
+    if ( out.length >= 10 ) break;
+  }
+  return out;
 }
 
 /**
@@ -173,7 +279,7 @@ export function snapshotDownloads() {
  * @returns {{ filename: string, download_url: string, preview_url?: string,
  *             size_bytes: number, expires_at?: string, expires_in_seconds?: number }}
  */
-function buildLink( filename, base, query, sizeBytes, expiresAt ) {
+function buildLink( filename, base, query, sizeBytes, expiresAt, counts = {} ) {
   const segment = encodeURIComponent( filename );
 
   /** @type {any} */
@@ -181,6 +287,8 @@ function buildLink( filename, base, query, sizeBytes, expiresAt ) {
     filename,
     download_url: `${ base }/download/${ segment }${ query }`,
     size_bytes:   sizeBytes,
+    // v1.1.0: sheet_count or slide_count, measured from the file (measuredCounts).
+    ...counts,
   };
 
   if ( PREVIEWABLE.has( extname( filename ).toLowerCase() ) ) {
@@ -221,6 +329,8 @@ export function buildDownloadLinks( opts = {} ) {
   // Names first, so a misconfiguration is reported once rather than per file.
   const after   = snapshotDownloads();
   const changed = [];
+  // v1.1.0: what changed and cannot be linked is said, not passed over.
+  warnings.push( ...unlinkableWarnings( before, after, declared ) );
 
   for ( const [ name, fingerprint ] of after ) {
     if ( before.get( name ) !== fingerprint ) changed.push( name );
@@ -276,11 +386,12 @@ export function buildDownloadLinks( opts = {} ) {
 
     let size = 0;
     try { size = statSync( full ).size; } catch { continue; }
+    const counts = measuredCounts( full, name, size );
 
     if ( signed ) {
       try {
         const { exp, query } = buildSignedQuery( { filename: name } );
-        links.push( buildLink( name, base, query, size, exp ) );
+        links.push( buildLink( name, base, query, size, exp, counts ) );
       } catch ( err ) {
         // A signing failure must not silently degrade to an unsigned or
         // token-bearing link. Report it and produce nothing for this file.
@@ -289,7 +400,7 @@ export function buildDownloadLinks( opts = {} ) {
       continue;
     }
 
-    links.push( buildLink( name, base, `?token=${ encodeURIComponent( token ) }`, size, undefined ) );
+    links.push( buildLink( name, base, `?token=${ encodeURIComponent( token ) }`, size, undefined, counts ) );
   }
 
   if ( signed && links.length > 0 ) {
@@ -300,4 +411,4 @@ export function buildDownloadLinks( opts = {} ) {
   return { links, warnings };
 }
 
-export default { buildDownloadLinks, snapshotDownloads, connectorBaseUrl, downloadsBase };
+export default { buildDownloadLinks, snapshotDownloads, connectorBaseUrl, downloadsBase, measuredCounts };

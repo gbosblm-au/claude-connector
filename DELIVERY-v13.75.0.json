@@ -1,0 +1,47 @@
+{
+ "version": "13.75.0",
+ "previous": "13.74.0",
+ "request": "Brian, Tue 2026-12-22 21:39: 'can you implement the attached work order and also examine any other potential points of failure for download link creation for tenax created artefacts?' (WO-2026-12-22-01)",
+ "scope": "Every link to a .xlsx or .pptx carries the sheet or slide count measured from the file, and a file that changed in the downloads directory but cannot be linked is named in the warnings.",
+ "deploy": "Any order with Gateway 2.457.0 and ts-client-gateway 5.308.0; each ignores what the others lack. No new dependency, no volume script, no new variable.",
+ "companion_release": "Gateway 2.457.0 (the receipt repair), ts-client-gateway 5.308.0 (the card for a download-only file)",
+ "changed_files": {
+  "modified": [
+   "package.json",
+   "src/utils/downloadLinks.js"
+  ],
+  "added": [
+   "CHANGELOG-v13.75.0.md",
+   "DELIVERY-v13.75.0.json",
+   "scripts/verify-wo-2026-12-22-01-mutations.mjs",
+   "src/tests/wo-2026-12-22-01-download-links.test.js"
+  ],
+  "removed": []
+ },
+ "verification": {
+  "baseline": "Connector 13.74.0 as delivered (claude-connector-v13_74_0-full.zip), run again for this round with the full dependency set (ccsuite.py: node --test per file, two at a time): 116 files, 1951 tests, 1878 pass, 45 fail, 17 skipped; identical per file and by failing name to the 13.74.0 delivery run.",
+  "baseline_note": "Two earlier baseline runs used the partial node_modules shipped in the 13.74.0 archive (117 packages, without better-sqlite3 and exceljs) and gave 1879 tests, 51 fail: eight files could not load. They are not the baseline. The after run used the same full set as the baseline.",
+  "after": {
+   "files": 117,
+   "tests": 1958,
+   "pass": 1885,
+   "fail": 45,
+   "skipped": 17
+  },
+  "executed_delta": "+7, all from src/tests/wo-2026-12-22-01-download-links.test.js. Every other file ran the same count, with the same failures by name.",
+  "net_new_failures": "none; the 45 of the baseline are carried, the same by name",
+  "mutations": {
+   "scripts/verify-wo-2026-12-22-01-mutations.mjs": "12 of 12 red. No other mutation script reads src/utils/downloadLinks.js."
+  },
+  "end_to_end": "Gateway 2.457.0's tests/wo-2026-12-22-01-artefact-receipts.test.js, with TENAX_CONNECTOR_ROOT set to this tree, runs this connector's handleScriptExecute on a script writing a real two-sheet .xlsx and a .csv: the reply carries two link objects, the workbook's with sheet_count 2, and the gateway passes a draft stating its name, size, sheets, link and expiry.",
+  "not_verified": [
+   "A real call on the deployed connector; the gateway's docs/DEPLOYMENT-2.457.0.md steps 1 and 3.",
+   "The suite on Node 18."
+  ]
+ },
+ "changed_pins": [],
+ "queued": [
+  "One name for the downloads directory: DOWNLOADS_DIR (links, reaper), DOWNLOADS_BASE hard-coded in server-http.js (GET /download), DOCUMENT_DOWNLOADS_DIR (scripts, only when set)",
+  "package-lock.json still reads 13.59.0"
+ ]
+}
