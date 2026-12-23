@@ -55,6 +55,13 @@ export const UNATTENDED_PATHS = Object.freeze( [
     tests: [ 'src/tests/unattended-paths.test.js' ],
   },
   {
+    id: 'mail.poll', file: 'mail/poller.js', callee: 'cron.schedule', anchor: 'startMailPoller',
+    cls: 'policy', destructive: true, default: 'fail_closed',
+    statement: 'Every minute (v13.76.0, WORK-ORDER-2026-12-23-01): reads the mailboxes the gateway says are due, opened read-only, and hands each message to the gateway with a rule-based verdict. It never marks, moves, deletes, answers or fetches anything from a message. It dispatches the daily summary only for an account whose owner turned it on, and only through the gateway\'s claim, which refuses unless the user\'s send switch, the account\'s own switch and the sandbox all allow it. A tick that cannot reach the gateway reads nothing and sends nothing.',
+    evidence: 'mail/poller.js mailTick, pollAccount; mail/dispatch.js dispatchSend, gatesOpen; gateway lib/mail/sends.js claimForDispatch',
+    tests: [ 'src/tests/wo-2026-12-23-01-mail.test.js' ],
+  },
+  {
     id: 'memory.ttl_worker', file: 'tools-memory/ttlExpiry.js', callee: 'setInterval', anchor: 'startTtlWorker',
     cls: 'policy', destructive: true, default: 'fail_closed',
     statement: 'Deletes SQLite memory rows only when the writer set a ttl and it has passed. A re-check date (H-10) is never consulted: a past-due re-check is an obligation to re-verify, never a deletion. A failed tick deletes nothing.',
@@ -133,6 +140,8 @@ export const UNATTENDED_PATHS = Object.freeze( [
 /** Timers that run inside an attended call and end with it. */
 export const BOUNDED_TIMERS = Object.freeze( [
   { file: 'bundles/bundle-store.js',            callee: 'setTimeout',  anchor: 'searchWithWorker',        reason: 'search worker timeout for the calling request' },
+  { file: 'mail/imap.js',                       callee: 'setTimeout',  anchor: 'signOut',                 reason: 'wait for a server to answer LOGOUT, at most three seconds' },
+  { file: 'mail/poller.js',                     callee: 'setTimeout',  anchor: 'pollAccount',             reason: 'time limit for reading one mailbox' },
   { file: 'middleware/mcpAuth.js',              callee: 'setTimeout',  anchor: 'mcpAuthMiddleware',       reason: 'per-request authentication delay' },
   { file: 'routes/volume-snapshot.js',          callee: 'setTimeout',  anchor: 'runHelper',               reason: 'helper process timeout for the calling request' },
   { file: 'tools-self-model/recorder.js',       callee: 'setTimeout',  anchor: 'gatewayIngest',           reason: 'fetch timeout for one ingest call' },

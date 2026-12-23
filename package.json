@@ -1,6 +1,6 @@
 {
   "name": "claude-connector",
-  "version": "13.75.0",
+  "version": "13.76.0",
   "description": "MCP server for Claude with persistent memory, real-time web search, news search, LinkedIn connections lookup, TrueSource outreach email send/tracking/scheduling, Google Drive/Calendar/Sheets integration, Slack/Teams messaging, inbound webhooks, WordPress publishing, image search/download, psychology assessment, plus comprehensive statistical analysis and machine learning + multi-tenant client gateway support",
   "type": "module",
   "main": "src/index.js",
@@ -106,6 +106,8 @@
     "express": "^5.2.1",
     "express-rate-limit": "^7.4.0",
     "helmet": "^8.3.0",
+    "imapflow": "^2.15.1",
+    "libmime": "^5.6.5",
     "jstat": "^1.9.6",
     "luxon": "^3.7.2",
     "ml-kmeans": "^6.0.0",

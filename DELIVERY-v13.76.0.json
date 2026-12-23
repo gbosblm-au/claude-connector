@@ -1,0 +1,71 @@
+{
+ "version": "13.76.0",
+ "previous": "13.75.0",
+ "request": "Brian, Wed 2026-12-23 12:36: 'Can you design and implement the attached work order?' WORK-ORDER-2026-12-23-01 v2.0.0 (section 9, the connector)",
+ "scope": "Read each user's own mailboxes, judge every message by rules, give the assistant three tools to list, review and check, and dispatch a send the gateway hands over as confirmed.",
+ "deploy": "After Gateway 2.458.0, whose routes it calls. Does nothing until MAIL_CREDENTIAL_KEY is set with the gateway's value. No volume script.",
+ "dependencies": "imapflow 2.15.1 and libmime 5.6.5 added; package-lock.json updated by npm (24 new package entries, no existing version changed) and npm ci checked. Both need Node 20, which the image has.",
+ "companion_release": "Gateway 2.458.0 (needed), ts-client-gateway 5.309.0",
+ "changed_files": {
+  "modified": [
+   ".env.example",
+   "package-lock.json",
+   "package.json",
+   "src/middleware/mcpAuth.js",
+   "src/server-http.js",
+   "src/tests/route-inventory.test.js",
+   "src/utils/unattendedPaths.js"
+  ],
+  "added": [
+   "CHANGELOG-v13.76.0.md",
+   "DELIVERY-v13.76.0.json",
+   "scripts/verify-wo-2026-12-23-01-mutations.mjs",
+   "src/mail/authResults.js",
+   "src/mail/brands.js",
+   "src/mail/credentials.js",
+   "src/mail/dispatch.js",
+   "src/mail/domains.js",
+   "src/mail/errors.js",
+   "src/mail/gatewayClient.js",
+   "src/mail/gmail.js",
+   "src/mail/htmlText.js",
+   "src/mail/imap.js",
+   "src/mail/message.js",
+   "src/mail/poller.js",
+   "src/mail/tier0.js",
+   "src/tests/fixtures/fake-mail-servers.js",
+   "src/tests/fixtures/mail-sample.js",
+   "src/tests/wo-2026-12-23-01-mail.test.js",
+   "src/tools/mail-tools.js"
+  ],
+  "removed": []
+ },
+ "verification": {
+  "baseline": "Connector 13.75.0 as delivered, run again for this round with this release's dependency set (ccsuite.py: node --test per file, two at a time): 117 files, 1958 tests, 1920 pass, 21 fail, 17 skipped. The 13.75.0 record says 45 fail: that run's set had no working better-sqlite3.",
+  "after": {
+   "files": 118,
+   "tests": 1983,
+   "pass": 1945,
+   "fail": 21,
+   "skipped": 17
+  },
+  "executed_delta": "+25, all from src/tests/wo-2026-12-23-01-mail.test.js. Every other file ran the same count, with the same failures by name.",
+  "net_new_failures": "none; the 21 of the baseline are carried, the same by name",
+  "mutations": {
+   "scripts/verify-wo-2026-12-23-01-mutations.mjs": "40 of 40 red",
+   "scripts/verify-wo-2026-12-22-01-mutations.mjs": "12 of 12 red"
+  },
+  "tier0": "On 40 messages written for the test, not real mail: held back, precision 1.00 and recall 0.75 (15 of 20, none wrongly); held back or flagged, precision 0.86 and recall 0.90 (18 of 20, 3 wrongly). One was missed at first and led to a fix, so this is not an independent measure.",
+  "end_to_end": "Gateway 2.458.0's tests/wo-2026-12-23-01-end-to-end.test.js runs this tree against that gateway, an IMAP server and an SMTP server. Both services were also started against each other.",
+  "not_verified": [
+   "A real mailbox at a real provider, IMAP or Gmail",
+   "The deployed connector: the gateway's docs/DEPLOYMENT-2.458.0.md"
+  ]
+ },
+ "changed_pins": [
+  "src/tests/route-inventory.test.js: POST /internal/mail/dispatch is listed with its credential"
+ ],
+ "queued": [
+  "email_send, email_schedule and email_schedule_release have no user switch and no confirmation; chat refuses them from Gateway 2.458.0, a workflow or a direct client can still call them"
+ ]
+}

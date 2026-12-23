@@ -56,6 +56,7 @@ function sources( dir = SRC, out = [] ) {
  */
 const MUTATING_ROUTES = Object.freeze( {
   'POST /internal/config/env': 'internal config token',
+  'POST /internal/mail/dispatch': 'X-Railway-Restore-Token; a number only, and the gateway decides (v13.76.0)',
   'POST /messages': 'MCP session (mcpAuth)',
   'POST /webhook': 'webhook secret',
   'POST /upload/connections': 'MCP_API_KEY',

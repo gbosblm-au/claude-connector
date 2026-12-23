@@ -465,6 +465,14 @@ import {
   incrementOpen,
 } from "./utils/tracking.js";
 import { startScheduler, flushScheduleStore } from "./utils/scheduler.js";
+// v13.76.0 (WORK-ORDER-2026-12-23-01): email intake. Reading, Tier 0, review tools, and the dispatch of a confirmed send.
+import { startMailPoller } from "./mail/poller.js";
+import { dispatchSend } from "./mail/dispatch.js";
+import {
+  mailListPendingToolDefinition, handleMailListPending,
+  mailReviewWriteToolDefinition, handleMailReviewWrite,
+  mailHealthToolDefinition, handleMailHealth,
+} from "./tools/mail-tools.js";
 import { migrateLegacyCredentials, checkStorageLocation } from "./utils/credentialStore.js";
 
 import { getCurrentDateTime } from "./utils/helpers.js";
@@ -954,6 +962,11 @@ const TOOLS = [
   emailScheduleListToolDefinition,
   emailScheduleReleaseToolDefinition,
 
+  // ---------- Email intake (v13.76.0): read, review, health. None of these sends ----------
+  mailListPendingToolDefinition,
+  mailReviewWriteToolDefinition,
+  mailHealthToolDefinition,
+
   // ---------- WordPress get content ----------
   wpGetContentToolDefinition,
   wpHealthToolDefinition,
@@ -1354,6 +1367,11 @@ async function dispatchToolCallCore(name, args, context = null) {
         case "email_schedule_cancel":        return await handleEmailScheduleCancel(args);
         case "email_schedule_list":          return await handleEmailScheduleList(args);
         case "email_schedule_release":       return await handleEmailScheduleRelease(args);
+
+        // ---------- Email intake (v13.76.0) ----------
+        case "mail_list_pending":            return await handleMailListPending(args);
+        case "mail_review_write":            return await handleMailReviewWrite(args);
+        case "mail_health":                  return await handleMailHealth(args);
 
         // ---------- Google Calendar (v8.0.0) ----------
         case "calendar_list_events":   return await handleCalendarListEvents(args);
@@ -2307,6 +2325,23 @@ const handleInternalConfigEnv = createInternalConfigHandler({
 
 app.get("/internal/config/env", mcpRateLimiter, handleInternalConfigEnv);
 app.post("/internal/config/env", mcpRateLimiter, handleInternalConfigEnv);
+
+// -----------------------------------------------------------------------
+// v13.76.0 (WORK-ORDER-2026-12-23-01 C9): dispatch one confirmed send
+// POST /internal/mail/dispatch { send_id }
+//
+// Takes a number and nothing else: no recipient, no text, no account. The send
+// is claimed from the gateway, which hands it over only with every gate open
+// and a confirmation recorded, and only once (src/mail/dispatch.js). Calling
+// this with a number that is not a confirmed send does nothing.
+// -----------------------------------------------------------------------
+app.post("/internal/mail/dispatch", mcpRateLimiter, async (req, res) => {
+  const token = (req.headers["x-railway-restore-token"] || "").trim();
+  if (!RAILWAY_RESTORE_TOKEN || !constantTimeEquals(token, RAILWAY_RESTORE_TOKEN)) {
+    return res.status(401).json({ error: "Invalid or missing X-Railway-Restore-Token." });
+  }
+  return res.json(await dispatchSend(req.body?.send_id));
+});
 
 // -----------------------------------------------------------------------
 // v10.0.0: Persistent Memory admin export
@@ -4822,6 +4857,13 @@ httpServer.listen(PORT, HOST, () => {
     startScheduler();
   } catch (err) {
     log("error", `Scheduler boot failed: ${err.message}`);
+  }
+
+  // v13.76.0 (WORK-ORDER-2026-12-23-01 C1): the mail poll job. Logs "Mail: off" and does nothing until it is set up.
+  try {
+    startMailPoller();
+  } catch (err) {
+    log("error", `Mail poller boot failed: ${err.message}`);
   }
 
   // ── Neural Core scanner (v12.36.0 — MANUAL TRIGGER ONLY) ────────────────

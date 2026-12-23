@@ -141,6 +141,12 @@ const SELF_AUTHENTICATED_ROUTES = [
   // connector key. Registered for both GET and POST; the path is identical.
   { exact: '/internal/config/env' },
 
+  // v13.76.0 (WORK-ORDER-2026-12-23-01 C9): the gateway asks for one confirmed
+  // email to be sent, by its number. Verifies RAILWAY_RESTORE_TOKEN with
+  // constantTimeEquals() before anything else; exempt from MCP_API_KEY for the
+  // same reason /tool-call is.
+  { exact: '/internal/mail/dispatch' },
+
   // Skill and content restore targets used by the plugin's provisioning and
   // Disaster Recovery pushes.
   { exact: '/restore-skill' },
