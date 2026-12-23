@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// scripts/verify-wo-2026-12-23-01-mutations.mjs   (connector v13.76.0)
+// scripts/verify-wo-2026-12-23-01-mutations.mjs   (connector v13.76.0, extended in v13.77.0)
 // ---------------------------------------------------------------------------
 // WORK-ORDER-2026-12-23-01, the connector's half: every pin that holds the
 // boundary, shown able to fail. Run through scripts/mutation-verifier.mjs:
@@ -23,7 +23,16 @@ const ONCE = 'one confirmed send goes out once';
 const TOOLS = 'a call that names no user is refused';
 const READ = 'the server is asked for headers and text parts only';
 
+const NOKEY = 'with nothing set for mail a sign-in opens';
+const JOB = 'the poll job starts with the gateway';
+
 const MUTATIONS = [
+  // v13.77.0: nothing to set up
+  m( 'KEY', 'mail waits for a key of its own', NOKEY, 'mail/credentials.js', "admin ? Buffer.from( hkdfSync( 'sha256', admin, '', DERIVED_KEY_INFO, 32 ) ) : null", 'null' ),
+  m( 'KEY', 'the derivation differs from the gateway\'s', NOKEY, 'mail/credentials.js', "'tenax mailbox credentials v1'", "'tenax mailbox credentials v2'" ),
+  m( 'KEY', 'only the first key is tried', NOKEY, 'mail/credentials.js', 'for ( const key of mailKeys() )', 'for ( const key of mailKeys().slice( 0, 1 ) )' ),
+  m( 'KEY', 'it cannot be turned off', NOKEY, 'mail/credentials.js', '! mailSwitchedOff() && mailKeys()', 'mailKeys()' ),
+  m( 'KEY', 'the job runs although mail is turned off', JOB, 'mail/poller.js', 'if ( mailSwitchedOff() || ! gw.configured )', 'if ( ! gw.configured )' ),
   // Sending: each condition on its own
   m( 'GATE', 'the switch is not read', GATE, 'mail/dispatch.js', 'return g.switch_on === true && ', 'return ' ),
   m( 'GATE', 'the account\'s own switch is not read', GATE, 'mail/dispatch.js', ' && g.account_allows === true', '' ),
@@ -73,5 +82,5 @@ const MUTATIONS = [
 
 const only = process.argv[ 2 ] || null;
 const code = verifyMutations( { root: ROOT, mutations: MUTATIONS, defaultTest: T, scratchPrefix: 'wo1223-cc-', only } );
-console.log( `${ MUTATIONS.length } named mutations (WORK-ORDER-2026-12-23-01, connector 13.76.0).` );
+console.log( `${ MUTATIONS.length } named mutations (WORK-ORDER-2026-12-23-01, connector 13.76.0, extended in 13.77.0).` );
 process.exit( code );

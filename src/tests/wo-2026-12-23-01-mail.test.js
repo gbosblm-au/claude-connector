@@ -21,11 +21,11 @@ import { normalise, forIngest } from '../mail/message.js';
 import { htmlToText } from '../mail/htmlText.js';
 import { editDistance, lookalike, registrable } from '../mail/domains.js';
 import { readAuth } from '../mail/authResults.js';
-import { openCredential } from '../mail/credentials.js';
+import { mailConfigured, openCredential } from '../mail/credentials.js';
 import { AUTH_ERROR_CODES } from '../mail/errors.js';
 import { pollImap, MAX_PER_POLL } from '../mail/imap.js';
 import { pollGmail, sendGmail } from '../mail/gmail.js';
-import { mailTick, pollAccount, startMailPoller, trustedAuthserv } from '../mail/poller.js';
+import { mailTick, pollAccount, startMailPoller, stopMailPoller, trustedAuthserv } from '../mail/poller.js';
 import { dispatchSend, gatesOpen } from '../mail/dispatch.js';
 import { handleMailListPending, handleMailReviewWrite, handleMailHealth, mailListPendingToolDefinition, mailReviewWriteToolDefinition, mailHealthToolDefinition, TOTAL_BODY_CHARS } from '../tools/mail-tools.js';
 import { isSelfAuthenticatedPath } from '../middleware/mcpAuth.js';
@@ -39,7 +39,7 @@ let tls;
 let NO_TLS = false;
 
 before( () => {
-  for ( const k of [ 'MAIL_CREDENTIAL_KEY', 'GATEWAY_URL', 'GATEWAY_ADMIN_KEY' ] ) saved[ k ] = process.env[ k ];
+  for ( const k of [ 'MAIL_CREDENTIAL_KEY', 'GATEWAY_URL', 'TS_TENANT_GATEWAY_URL', 'GATEWAY_ADMIN_KEY', 'MAIL_ENABLED' ] ) saved[ k ] = process.env[ k ];
   process.env.MAIL_CREDENTIAL_KEY = KEY;
   tls = makeCertificate();
   if ( ! tls ) { NO_TLS = 'openssl is not on this machine, so no TLS server can be made'; console.log( `# SKIPPING the mail server tests: ${ NO_TLS }` ); }
@@ -160,6 +160,31 @@ test( 'S8: a credential opens only for the account it was sealed for', () => {
   process.env.MAIL_CREDENTIAL_KEY = 'cd'.repeat( 32 );
   assert.throws( () => openCredential( a ), { code: 'credential_unreadable' } );
   process.env.MAIL_CREDENTIAL_KEY = KEY;
+} );
+
+test( 'v13.77.0: with nothing set for mail a sign-in opens with the key derived from the admin key, and with either key once there are two', () => {
+  const env = ( o ) => { for ( const k of [ 'MAIL_CREDENTIAL_KEY', 'GATEWAY_ADMIN_KEY', 'MAIL_ENABLED' ] ) { if ( o[ k ] === undefined ) delete process.env[ k ]; else process.env[ k ] = o[ k ]; } };
+  const own = account();
+  const a = account();
+  const { user_id, provider, username, host, port, smtp_host, smtp_port } = a;
+  // The key the gateway derives from this admin key (its tests/wo-2026-12-23-01-boundary.test.js holds the same value).
+  a.credential_ref = encryptSecret( JSON.stringify( { v: 1, user_id, provider, username, host, port, smtp_host, smtp_port, secret: { password: 'derived' } } ), Buffer.from( '3d5dcfd37d5e09a50837219fa832e2e7930ef0afd6ac2269c6f64cd9bc61b25a', 'hex' ) );
+  const ADMIN = ' mail-test-admin-key-0123456789 ';
+  try {
+    env( { GATEWAY_ADMIN_KEY: ADMIN } );
+    assert.equal( mailConfigured(), true );
+    assert.deepEqual( openCredential( a ), { password: 'derived' } );
+    assert.throws( () => openCredential( { ...a, host: 'evil.example' } ), { code: 'credential_mismatch' } );
+    assert.throws( () => openCredential( own ), { code: 'credential_unreadable' } );
+    env( { GATEWAY_ADMIN_KEY: ADMIN, MAIL_CREDENTIAL_KEY: KEY } );
+    assert.deepEqual( [ openCredential( own ), openCredential( a ) ], [ { password: 'app pass word' }, { password: 'derived' } ], 'setting a key later loses no mailbox' );
+    env( { GATEWAY_ADMIN_KEY: 'another admin key, after a change' } );
+    assert.throws( () => openCredential( a ), { code: 'credential_unreadable' } );
+    env( { GATEWAY_ADMIN_KEY: ADMIN, MAIL_ENABLED: 'off' } );
+    assert.equal( mailConfigured(), false );
+    env( {} );
+    assert.equal( mailConfigured(), false );
+  } finally { env( { MAIL_CREDENTIAL_KEY: KEY } ); }
 } );
 
 // ---------------------------------------------------------------------------
@@ -336,9 +361,13 @@ test( 'a message the gateway did not take is not counted as read: the cursor doe
   assert.deepEqual( gw.of( '/poll-result' ), [ { ok: false, error_code: 'connection_failed' } ] );
 } );
 
-test( 'the poll job is not started without its key or the gateway\'s address', () => {
+test( 'the poll job starts with the gateway\'s address and key alone, and not without them or when mail is turned off', () => {
   delete process.env.MAIL_CREDENTIAL_KEY;
-  assert.equal( startMailPoller(), false );
+  process.env.GATEWAY_URL = 'http://gateway.test'; process.env.GATEWAY_ADMIN_KEY = 'mail-test-admin-key-0123456789';
+  try { assert.equal( startMailPoller(), true ); } finally { stopMailPoller(); }
+  process.env.MAIL_ENABLED = '0';
+  try { assert.equal( startMailPoller(), false ); } finally { stopMailPoller(); }
+  delete process.env.MAIL_ENABLED;
   process.env.MAIL_CREDENTIAL_KEY = KEY;
   delete process.env.GATEWAY_URL; delete process.env.GATEWAY_ADMIN_KEY; delete process.env.TS_TENANT_GATEWAY_URL;
   assert.equal( startMailPoller(), false );

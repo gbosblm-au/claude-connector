@@ -7,14 +7,14 @@
 // nothing that would be lost. The accounts come fresh with every tick: one
 // added in the client is read at the next.
 //
-// node-cron runs it, as it does utils/scheduler.js. With MAIL_CREDENTIAL_KEY
-// or the gateway's address unset the job is not started, and the boot log
-// says which is missing.
+// node-cron runs it, as it does utils/scheduler.js. With mail turned off, or
+// the gateway's address or key unset, the job is not started, and the boot log
+// says why. It needs nothing of its own to be set (v13.77.0).
 // ---------------------------------------------------------------------------
 
 import cron from 'node-cron';
 import { log } from '../utils/logger.js';
-import { MAIL_KEY_NAME, mailConfigured, openCredential } from './credentials.js';
+import { mailSwitchedOff, openCredential } from './credentials.js';
 import { dispatchSend } from './dispatch.js';
 import { domainOf } from './domains.js';
 import { MailError, errorCode } from './errors.js';
@@ -98,8 +98,8 @@ let task = null;
 export function startMailPoller() {
   if ( task ) return true;
   const gw = gatewayReady();
-  if ( ! mailConfigured() || ! gw.configured ) {
-    log( 'info', `Mail: off (not set: ${ [ ...( mailConfigured() ? [] : [ MAIL_KEY_NAME ] ), ...gw.missing ].join( ', ' ) })` );
+  if ( mailSwitchedOff() || ! gw.configured ) {
+    log( 'info', `Mail: off (${ mailSwitchedOff() ? 'MAIL_ENABLED' : `not set: ${ gw.missing.join( ', ' ) }` })` );
     return false;
   }
   task = cron.schedule( '* * * * *', () => { mailTick(); } );

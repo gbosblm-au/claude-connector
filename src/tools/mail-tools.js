@@ -17,7 +17,7 @@
 
 import { randomBytes } from 'node:crypto';
 import { callGateway } from '../mail/gatewayClient.js';
-import { mailConfigured, MAIL_KEY_NAME } from '../mail/credentials.js';
+import { mailConfigured } from '../mail/credentials.js';
 import { errorCode } from '../mail/errors.js';
 import { resolveMemoryUserId } from '../utils/callContext.js';
 
@@ -35,7 +35,7 @@ const fail = ( error_kind, error ) => reply( { ok: false, error_kind, error }, t
 
 /** The user this call is for, or the refusal to return. */
 function caller( tool ) {
-  if ( ! mailConfigured() ) return { refusal: fail( 'mail_not_configured', `Mail is not set up on the connector (${ MAIL_KEY_NAME } is not set).` ) };
+  if ( ! mailConfigured() ) return { refusal: fail( 'mail_not_configured', 'Mail is turned off on the connector.' ) };
   const who = resolveMemoryUserId( tool );
   if ( ! who.ok ) return { refusal: fail( 'no_user', `${ tool } works only in a signed-in user's chat.` ) };
   return { user: { user_id: who.userId, tenant_id: who.tenantId } };
