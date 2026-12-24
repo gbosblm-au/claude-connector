@@ -1232,6 +1232,10 @@ export async function handleModuleWrite(args, context = null) {
         // WO-2026-11-21-02 P3, P5, P6: every registration warning, by module id.
         registration_warnings: registrationWarnings,
         write_guard: guardSummary,
+        // v13.82.0: what the intake check made of it, and whether the ledger has it. Both were in this answer until a merge
+        // dropped them, so its advice on a module that passed went to nobody.
+        intake: intake ? { passed: intake.passed, checks: intake.checks.map((c) => ({ name: c.name, status: c.status })), lint_warnings: intake.lint_warnings || [] } : null,
+        ledger: { recorded: !!(bodyLedger && bodyLedger.ok) },
         wp_backup:  formatWpResult(wpResult),
         // v13.70.0 (WORK-ORDER-2026-12-15-01 Amendment 2 MW2, Brian's ruling "Restore four, post-hoc record"): what Brian
         // verifies after the write lands, in one object: where it landed, the file before and after, the line counts, the

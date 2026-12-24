@@ -13,9 +13,10 @@
 //   wordpress_upload_media        - Uploads an image to WP Media Library
 //   wordpress_set_featured_image  - Sets an existing media item as featured image on a post/page
 
-import { readFileSync, existsSync } from "node:fs";
+import { readFileSync } from "node:fs";
 import { basename, extname } from "node:path";
 import { log } from "../utils/logger.js";
+import { openableFile } from "../utils/openableFile.js";
 import { safeFetch } from "../utils/safeFetch.js";
 
 // v12.28.0 (TNX-C-009): hard ceiling on media fetched for upload to WordPress.
@@ -300,10 +301,13 @@ export async function handleWpUploadMedia(args) {
 
   // Priority 1: Local file path
   if (args?.file_path) {
-    const filePath = args.file_path.trim();
-    if (!existsSync(filePath)) {
+    // v13.82.0: what is opened here is published, so only an upload, a download or an image this service saved.
+    let filePath;
+    try {
+      filePath = openableFile(args.file_path);
+    } catch (err) {
       throw new Error(
-        `File not found: ${filePath}\n\n` +
+        `${err.message}\n\n` +
         "Make sure the path is correct. Use image_download or image_search_download " +
         "first to download an image, then use the returned 'Path' value here."
       );

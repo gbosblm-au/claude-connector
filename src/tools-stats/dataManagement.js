@@ -3,8 +3,9 @@
 // Supports CSV, TSV, JSON (array of objects), and Excel (.xlsx/.xls) files.
 
 import { parse as csvParse } from "csv-parse/sync";
-import { readFileSync, existsSync, writeFileSync } from "fs";
+import { readFileSync } from "fs";
 import { log } from "../utils/logger.js";
+import { openableFile } from "../utils/openableFile.js";
 import { buildTable, fmtNum, kv } from "../utils/format.js";
 import {
   storeDataset, getDataset, listDatasets, dropDataset,
@@ -31,7 +32,7 @@ export const dataLoadToolDefinition = {
       },
       file_path: {
         type: "string",
-        description: "Absolute path to a CSV, TSV, JSON, or Excel file. One of file_path or inline_data is required.",
+        description: "Path of an uploaded CSV, TSV, JSON, or Excel file, or of one in the downloads folder. One of file_path or inline_data is required.",
       },
       inline_data: {
         type: "string",
@@ -193,8 +194,9 @@ export async function handleDataLoad(args) {
     rawText = args.inline_data;
     fmt = fmt || "csv";
   } else {
-    const fp = args.file_path;
-    if (!existsSync(fp)) throw new Error(`File not found: ${fp}`);
+    // v13.82.0: an upload or a file this service made, and not any path on the server.
+    const fp = openableFile(args.file_path);
+    source = fp;
     rawText = readFileSync(fp, "utf-8");
     if (!fmt) {
       const ext = fp.split(".").pop().toLowerCase();
@@ -208,8 +210,8 @@ export async function handleDataLoad(args) {
   if (fmt === "excel") {
     const { default: ExcelJS } = await import("exceljs");
     const wb = new ExcelJS.Workbook();
-    if (args?.file_path) {
-      await wb.xlsx.readFile(args.file_path);
+    if (args?.file_path && !args?.inline_data) {
+      await wb.xlsx.readFile(source);
     } else {
       throw new Error("Excel format requires a file_path (inline not supported for Excel).");
     }

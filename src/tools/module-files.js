@@ -84,6 +84,7 @@ import { join, dirname, basename } from 'node:path';
 import { log } from '../utils/logger.js';
 import { resolveContained } from '../utils/pathContainment.js';
 import { getModularPaths } from './skill-modular.js';
+import { guardStoreWrite } from '../utils/storeWriteDiscipline.js';
 import {
   loadMergedManifest,
   loadManifestFragments,
@@ -1362,6 +1363,22 @@ export function planQuarantine(targetRel, args = {}, snapshot = buildModuleSnaps
 // The moves (D1, D5, D6, R6)
 // ---------------------------------------------------------------------------
 
+/**
+ * v13.82.0 (H-2): a delete, a restore and a purge ask what every other write to
+ * these stores asks: has someone else declared themselves its writer? They did
+ * not, so one could move a module in the middle of a volume restore.
+ *
+ * @returns {object|null} the refusal, or null when the move may go ahead
+ */
+function storeHeldElsewhere(args, context, tool, target) {
+  const actor = context && (context.user_id || context.tenant_id) ? `gateway:tenant=${context.tenant_id || ''}/user=${context.user_id || ''}` : 'mcp:direct';
+  for (const family of ['modules', 'references']) {
+    const g = guardStoreWrite({ family, target, content: `${tool} ${target}\n`, tool, actor, claimId: typeof args.claim_id === 'string' ? args.claim_id : null });
+    if (!g.allowed) return g.refusal;
+  }
+  return null;
+}
+
 /** Write a fragment atomically (temp file in the same directory, then rename). */
 function writeFragmentAtomic(avaDir, file, fragmentObject, exactText = null) {
   const dir = fragmentsDirFor(avaDir);
@@ -1412,6 +1429,9 @@ export function quarantineModuleFile(args, context = null, paths = getModularPat
           : 'Refused. Each refusal carries the evidence it used; nothing was moved.')
         : `Nothing was moved. To quarantine, call again with confirm: true, dry_run: false and expected_sha256: "${plan.target ? plan.target.sha256 : ''}".` };
   }
+
+  const held = storeHeldElsewhere(args, context, 'module_delete', t.rel);
+  if (held) return { done: false, dry_run: false, ...report, refusals: [held] };
 
   // The move. Order: file into quarantine, then the fragment edits, then the
   // record, then the compile check. Any failure undoes everything before it.
@@ -1561,6 +1581,8 @@ export function restoreModuleFile(args, context = null, paths = getModularPaths(
     return { done: false, dry_run: dryRun || args.confirm !== true, ...report, refusals,
       next_step: refusals.length ? 'Refused; nothing was moved.' : 'Nothing was moved. To restore, call again with confirm: true and dry_run: false.' };
   }
+  const held = storeHeldElsewhere(args, context, 'module_restore', t.rel);
+  if (held) return { done: false, dry_run: false, ...report, refusals: [held] };
   const before = compileIntegrity(buildModuleSnapshot(paths));
   const undo = [];
   try {
@@ -1634,6 +1656,8 @@ export function purgeQuarantinedFile(args, context = null, paths = getModularPat
     return { done: false, dry_run: dryRun || args.confirm !== true, ...report, refusals,
       next_step: refusals.length ? 'Refused; nothing was removed.' : 'Nothing was removed. Purge unlinks the file for good: call again with purge: true, confirm: true, dry_run: false and expected_sha256.' };
   }
+  const held = storeHeldElsewhere(args, context, 'module_delete', t.rel);
+  if (held) return { done: false, dry_run: false, ...report, refusals: [held] };
   const before = compileIntegrity(buildModuleSnapshot(paths));
   const ev = lastQuarantineEvent(paths, t.rel);
   const event = {

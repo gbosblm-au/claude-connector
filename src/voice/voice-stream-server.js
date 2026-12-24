@@ -248,6 +248,10 @@ export async function attachVoiceStream( httpServer, deps ) {
   const wss = new WSS( { noServer: true, maxPayload: 4 * FRAME_BYTES * 25 } );
 
   httpServer.on( 'upgrade', async ( req, socket, head ) => {
+    // v13.82.0, before anything else. Node hands the socket over with nothing
+    // listening for its errors, and an error nobody listens for ends the
+    // process: a connection dropped during the check below was enough.
+    socket.on( 'error', () => { socket.destroy(); } );
     let url;
     try {
       url = new URL( req.url, 'http://localhost' );
@@ -258,7 +262,11 @@ export async function attachVoiceStream( httpServer, deps ) {
 
     // Not our path. Left entirely alone: another upgrade handler may own it,
     // and destroying the socket here would break it.
-    if ( url.pathname !== STREAM_PATH ) return;
+    if ( url.pathname !== STREAM_PATH ) {
+      // Nobody else to own it: say so, or it stays open for ever.
+      if ( httpServer.listenerCount( 'upgrade' ) === 1 ) refuse( socket, 404, 'not_found' );
+      return;
+    }
 
     if ( sessions.size >= maxSessions() ) {
       debugLog( `upgrade refused: ${ sessions.size } sessions already open` );

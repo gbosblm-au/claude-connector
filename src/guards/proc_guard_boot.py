@@ -8,7 +8,8 @@ script_execute runs every script as
 
 This file is part of the connector image. It is never on the scripts volume,
 so script_write cannot replace it. Before the script's first line runs it wraps
-every Python entry point that can signal or launch a process:
+every Python entry point that can signal or launch a process, and refuses to open
+the settings or memory of another process (v13.82.0):
 
     os.kill, os.killpg (and the same functions on the posix module)
     os.system, os.popen
@@ -122,8 +123,28 @@ def _check_signal_target(pid, what):
         _refuse("host_kill", "%s(%d) signals a process this script did not start" % (what, pid))
 
 
+# v13.82.0: another process's settings and memory. A script gets an environment
+# of its own with no key in it; the connector's, which has them all, was one
+# read of /proc/<parent>/environ away.
+_PROC_SECRETS = re.compile(r"/proc/(?!self/|thread-self/)[^\s/'\"]+/(?:task/[^\s/'\"]+/)?(?:environ|mem|maps|smaps|pagemap|auxv|fd|root|cwd)\b")
+
+
+def _on_audit(event, args):
+    if event != "open" or not args or isinstance(args[0], int) or args[0] is None:
+        return
+    try:
+        path = os.path.realpath(os.fsdecode(args[0]))
+    except Exception:
+        return
+    if path.startswith("/proc/") and not path.startswith("/proc/%d/" % _SELF) and _PROC_SECRETS.search(path):
+        _refuse("process_secrets", "%s is the settings or memory of another process" % path[:120])
+
+
 def _inspect_command(text):
     t = text if isinstance(text, str) else " ".join(str(a) for a in text)
+    m = _PROC_SECRETS.search(t)
+    if m:
+        _refuse("process_secrets", "%s is the settings or memory of another process" % m.group(0)[:120])
     m = _NAME_DERIVED.search(t)
     if m:
         _refuse("name_derived_kill", "a kill derived from a process search (%s) signals processes by image name" % m.group(0).strip()[:60])
@@ -138,6 +159,9 @@ def _inspect_command(text):
 
 def _inspect_exe(path, argv):
     exe = os.path.basename(str(path or "")).lower()
+    m = _PROC_SECRETS.search(" ".join(str(a) for a in argv or ()))
+    if m:
+        _refuse("process_secrets", "%s is the settings or memory of another process" % m.group(0)[:120])
     if exe in REFUSED_BINARIES:
         code = "host_stop_restart" if exe in _STOP_WORDS else "image_level_kill"
         _refuse(code, '"%s" may not be launched by a script' % exe)
@@ -265,6 +289,7 @@ def _install():
             pass
 
     subprocess.Popen.__init__ = popen_init
+    sys.addaudithook(_on_audit)
 
     # signal.pthread_kill and signal.raise_signal can only reach this process's
     # own threads, so they are left as they are.

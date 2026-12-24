@@ -25,11 +25,11 @@ const MUTATIONS = [
   m( 'MOVE', 'a limit is counted against the message', 'gmail.js', "if ( ! [ 'provider_error', 'scope_missing' ].includes( err.code ) ) break;", '' ),
   m( 'MOVE', 'one refusal ends the round', 'gmail.js', "if ( ! [ 'provider_error', 'scope_missing' ].includes( err.code ) ) break;", 'break;' ),
   m( 'MOVE', 'a round has no time limit', 'gmail.js', 'if ( Date.now() > stopAt ) break;\n    if ( ! Object', 'if ( ! Object' ),
-  m( 'JOB', 'it is asked for where it is not allowed', 'poller.js', "account.provider !== 'gmail' || account.can_move !== true", "account.provider !== 'gmail'" ),
+  m( 'JOB', 'it is asked for where it is not allowed', 'poller.js', 'gmail: account.can_move === true,', 'gmail: true,' ),
   m( 'JOB', 'a failed move is a failed mailbox', 'poller.js', "catch ( err ) { log( 'warn', `[mail] account ${ account.id }: held mail was not moved (${ errorCode( err ) })` ); }", 'catch ( err ) { throw err; }' ),
   m( 'JOB', 'the gateway is not told', 'poller.js', "if ( results.length ) await call( `/accounts/${ account.id }/moves/result`, { results } );", '' ),
-  m( 'BOUND', 'a second call may change labels', 'gmail.js', 'export async function moveGmail(', "export const other = ( t, i ) => api( t, `/messages/${ i }/modify`, {} );\nexport async function moveGmail(", OLD, 'A3: the mail code holds' ),
-  m( 'BOUND', 'it can set a third label', 'gmail.js', "removeLabelIds: [ 'SPAM' ] } }", "removeLabelIds: [ 'SPAM', 'UNREAD' ] } }", OLD, 'A3: the mail code holds' ),
+  m( 'BOUND', 'a second call may change labels', 'gmail.js', 'export async function moveGmail(', "export const other = ( t, i ) => api( t, `/messages/${ i }/modify`, {} );\nexport async function moveGmail(", OLD, 'A3: the mail code can change a mailbox' ),
+  m( 'BOUND', 'it can set a third label', 'gmail.js', "removeLabelIds: [ 'SPAM' ] } }", "removeLabelIds: [ 'SPAM', 'UNREAD' ] } }", OLD, 'A3: the mail code can change a mailbox' ),
 ];
 
 const code = verifyMutations( { root: ROOT, mutations: MUTATIONS, defaultTest: T, scratchPrefix: 'wo1224d-cc-', only: process.argv[ 2 ] || null } );

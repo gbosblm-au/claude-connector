@@ -569,6 +569,33 @@ test( 'R1(c): de-registered, named nowhere, with a reason: quarantined, logged, 
   } finally { vol.done(); }
 } );
 
+test( 'H-2 (v13.82.0): while someone else holds the modules, one is neither deleted, restored nor purged; their own claim lets them', async () => {
+  const body = '# g\nbody\n';
+  const vol = volume( { files: { 'modules/meta/g.md': body, 'modules/meta/keep.md': '# keep\n' }, fragments: { '20-meta.json': [ { id: 'keep', path: 'modules/meta/keep.md' } ] } } );
+  try {
+    await on( vol, async () => {
+      const D = await import( '../utils/storeWriteDiscipline.js' );
+      const go = { confirm: true, dry_run: false, expected_sha256: sha( body ), reason: 'x' };
+      const hold = ( family ) => D.declareClaim( family, { kind: 'operator', label: 'brian', purpose: 'module audit' } );
+      const refused = ( r, what ) => { assert.equal( r.done, false, what ); assert.equal( r.refusals[ 0 ]?.holder?.id, 'operator:brian', `${ what }: ${ JSON.stringify( r.refusals ) }` ); };
+      for ( const family of [ 'modules', 'references' ] ) {
+        const c = hold( family );
+        assert.equal( c.ok, true, JSON.stringify( c ) );
+        refused( await del( { file: 'modules/meta/g.md', ...go } ), `delete while ${ family } is held` );
+        assert.deepEqual( [ existsSync( join( vol.ava, 'modules/meta/g.md' ) ), existsSync( join( vol.ava, 'quarantine/modules/meta/g.md' ) ) ], [ true, false ] );
+        D.releaseClaim( family, c.claim.claim_id );
+      }
+      assert.equal( ( await del( { file: 'modules/meta/g.md', ...go } ) ).done, true );
+      const c = hold( 'modules' );
+      refused( await restore( { file: 'quarantine/modules/meta/g.md', ...go } ), 'restore' );
+      refused( await del( { file: 'quarantine/modules/meta/g.md', purge: true, ...go } ), 'purge' );
+      assert.ok( existsSync( join( vol.ava, 'quarantine/modules/meta/g.md' ) ) );
+      assert.equal( ( await restore( { file: 'quarantine/modules/meta/g.md', ...go, claim_id: c.claim.claim_id } ) ).done, true );
+      D.releaseClaim( 'modules', c.claim.claim_id );
+    } );
+  } finally { vol.done(); }
+} );
+
 test( 'D4.5 / 8.15: divergent copies are refused naming all three hashes; acknowledged, exactly one file moves', async () => {
   const vol = angstVolume();
   try {

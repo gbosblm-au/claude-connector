@@ -10,8 +10,9 @@
 //
 // These tools sit behind MCP authentication, and they are the ONLY way to
 // ingest, read, list or search a bundle. The browser's upload route
-// (POST /data/upload) is unauthenticated: it stores the file and classifies its
-// bytes, and it does NOT ingest. It did in v13.29.0, which let an
+// (POST /data/upload) takes a file from anyone the gateway has given a pass
+// (v13.82.0; from anyone at all before that): it stores the file and classifies
+// its bytes, and it does NOT ingest. It did in v13.29.0, which let an
 // unauthenticated request replace the contents of a bundle by name; that branch
 // was removed in v13.30.0 and `bundle: true` is now accepted and ignored.
 

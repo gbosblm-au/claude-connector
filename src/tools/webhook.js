@@ -18,21 +18,20 @@
 //   webhook_queue_status  -- Summary of current queue depth and oldest/newest event
 //
 // SECURITY:
-//   Set WEBHOOK_SECRET in Railway Variables. When set, the server validates
-//   an X-Webhook-Secret header on every inbound request. Requests without
-//   a matching secret return 401. Leave blank to disable auth (not recommended
-//   for public deployments).
+//   Set WEBHOOK_SECRET in Railway Variables. Every inbound request must carry
+//   it as X-Webhook-Secret, or it gets a 401. While it is not set the endpoint
+//   is off and answers 503 (v13.82.0; it used to take events from anyone).
 //
 // ENDPOINT (registered in server-http.js):
 //   POST /webhook
 //   Content-Type: application/json  (or application/x-www-form-urlencoded)
-//   X-Webhook-Secret: <WEBHOOK_SECRET>  (when configured)
+//   X-Webhook-Secret: <WEBHOOK_SECRET>
 //
 // EXTERNAL REGISTRATION:
 //   Configure the calling service (form tool, CRM, CI system, etc.) to POST
 //   to https://<your-railway-domain>/webhook with the secret header.
 
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID, timingSafeEqual } from "node:crypto";
 import { existsSync, readFileSync, writeFileSync, mkdirSync } from "node:fs";
 import { dirname } from "node:path";
 import { config } from "../config.js";
@@ -123,9 +122,10 @@ export function enqueueWebhookEvent(payload, sourceIp = "", rawHeaders = {}) {
 
 export function validateWebhookSecret(reqHeaders = {}) {
   const secret = (process.env.WEBHOOK_SECRET || "").trim();
-  if (!secret) return true; // Auth disabled
+  if (!secret) return false; // off until there is one (v13.82.0)
   const provided = String(reqHeaders["x-webhook-secret"] || "").trim();
-  return provided === secret;
+  const digest = (v) => createHash("sha256").update(v, "utf8").digest();
+  return timingSafeEqual(digest(provided), digest(secret));
 }
 
 // ---------------------------------------------------------------------------
@@ -333,7 +333,7 @@ export async function handleWebhookQueueStatus() {
       persistence_enabled: Boolean(persistPath),
       persistence_path: persistPath || null,
       endpoint: "POST /webhook",
-      header: secretConfigured ? "X-Webhook-Secret: <WEBHOOK_SECRET>" : "No auth required",
+      header: secretConfigured ? "X-Webhook-Secret: <WEBHOOK_SECRET>" : "The endpoint is off until WEBHOOK_SECRET is set on the connector",
     },
   };
 

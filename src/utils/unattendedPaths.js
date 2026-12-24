@@ -57,9 +57,9 @@ export const UNATTENDED_PATHS = Object.freeze( [
   {
     id: 'mail.poll', file: 'mail/poller.js', callee: 'cron.schedule', anchor: 'startMailPoller',
     cls: 'policy', destructive: true, default: 'fail_closed',
-    statement: 'Every minute (v13.76.0, WORK-ORDER-2026-12-23-01): reads the mailboxes the gateway says are due, opened read-only, and hands each message to the gateway with a rule-based verdict. It never marks, moves, deletes, answers or fetches anything from a message. It dispatches the daily summary only for an account whose owner turned it on, and only through the gateway\'s claim, which refuses unless the user\'s send switch, the account\'s own switch and the sandbox all allow it. A tick that cannot reach the gateway reads nothing and sends nothing.',
-    evidence: 'mail/poller.js mailTick, pollAccount; mail/dispatch.js dispatchSend, gatesOpen; gateway lib/mail/sends.js claimForDispatch',
-    tests: [ 'src/tests/wo-2026-12-23-01-mail.test.js' ],
+    statement: 'Every minute (v13.76.0, WORK-ORDER-2026-12-23-01): reads the mailboxes the gateway says are due, opened read-only, and hands each message to the gateway with a rule-based verdict. It never marks, deletes, answers or fetches anything from a message. It moves a message in one case only (v13.79.0 for Gmail, v13.83.0 for a mailbox read over IMAP): to the mailbox\'s own Spam or Junk folder when its owner turned that on, the sandbox is off, and the gateway holds the message as a scam or spam and its sender is not on the allow list; and back to the inbox when the owner releases it. Over IMAP that is done on a connection of its own, never by removing anything but the original of a copy the server has confirmed. It dispatches the daily summary only for an account whose owner turned it on, and only through the gateway\'s claim, which refuses unless the user\'s send switch, the account\'s own switch and the sandbox all allow it. A tick that cannot reach the gateway reads nothing and sends nothing.',
+    evidence: 'mail/poller.js mailTick, pollAccount, moveHeld; mail/gmail.js moveGmail; mail/imap-move.js moveImap; mail/dispatch.js dispatchSend, gatesOpen; gateway lib/mail/sends.js claimForDispatch, lib/mail/store.js dueMoves',
+    tests: [ 'src/tests/wo-2026-12-23-01-mail.test.js', 'src/tests/wo-2026-12-24-04-move-spam.test.js', 'src/tests/wo-2026-12-24-06-imap-junk.test.js' ],
   },
   {
     id: 'memory.ttl_worker', file: 'tools-memory/ttlExpiry.js', callee: 'setInterval', anchor: 'startTtlWorker',
@@ -67,6 +67,13 @@ export const UNATTENDED_PATHS = Object.freeze( [
     statement: 'Deletes SQLite memory rows only when the writer set a ttl and it has passed. A re-check date (H-10) is never consulted: a past-due re-check is an obligation to re-verify, never a deletion. A failed tick deletes nothing.',
     evidence: 'tools-memory/ttlExpiry.js tick (ttl IS NOT NULL AND ttl < now)',
     tests: [ 'src/tools-memory/memory.test.js', 'src/tests/memory-write-guard.test.js' ],
+  },
+  {
+    id: 'mcp.session_sweep', file: 'utils/mcpSessions.js', callee: 'setInterval', anchor: 'start',
+    cls: 'policy', destructive: false, default: 'fail_closed',
+    statement: 'Every ten minutes (v13.82.0): closes an MCP session nobody has used for MCP_SESSION_IDLE_HOURS (default 24), and the longest unused above MCP_SESSION_MAX (default 500). One with an answer or a stream still open is never closed. Nothing stored is touched: a client whose session has gone is answered 404 and starts another.',
+    evidence: 'utils/mcpSessions.js sweep, use; server-http.js /mcp (404 Session not found)',
+    tests: [ 'src/tests/request-safety.test.js' ],
   },
   {
     id: 'retention.sweep', file: 'server-http.js', callee: 'setInterval', anchor: '(module)',

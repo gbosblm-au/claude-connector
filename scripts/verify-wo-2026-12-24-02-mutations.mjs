@@ -70,7 +70,7 @@ const MUTATIONS = [
   m( 'SEND', 'a gateway fault reads as not sent', SEND, M, 'if ( res.ok || res.status >= 500 )', 'if ( res.ok )' ),
   m( 'SEND', 'any success is taken as sent', SEND, M, 'if ( res.status === 202 )', 'if ( res.ok )' ),
   m( 'SEND', 'a token for sending can read', SEND, M, "const SEND = 'https://graph.microsoft.com/Mail.Send offline_access';", "const SEND = 'https://graph.microsoft.com/Mail.Send https://graph.microsoft.com/Mail.Read offline_access';" ),
-  m( 'BOUND', 'the mail code can move a message', 'A3: the mail code holds', M, 'const MAX_PAGES = 20;', 'const MAX_PAGES = 20; export const mv = ( t, i ) => fetch( `${ API }/me/messages/${ i }/move` );', OLD ),
+  m( 'BOUND', 'the mail code can move a message', 'A3: the mail code can change a mailbox', M, 'const MAX_PAGES = 20;', 'const MAX_PAGES = 20; export const mv = ( t, i ) => fetch( `${ API }/me/messages/${ i }/move` );', OLD ),
 ];
 
 const code = verifyMutations( { root: ROOT, mutations: MUTATIONS, defaultTest: T, scratchPrefix: 'wo1224b-cc-', only: process.argv[ 2 ] || null } );

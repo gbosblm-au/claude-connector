@@ -21,6 +21,7 @@ import { MailError, errorCode } from './errors.js';
 import { gatewayReady, mustCall } from './gatewayClient.js';
 import { moveGmail, pollGmail } from './gmail.js';
 import { pollImap } from './imap.js';
+import { moveImap } from './imap-move.js';
 import { forIngest } from './message.js';
 import { pollMicrosoft } from './microsoft.js';
 import { GOOGLE_AUTHSERV, MICROSOFT_AUTHSERV } from './authResults.js';
@@ -41,15 +42,20 @@ export function trustedAuthserv( account ) {
  * an account whose user turned that on. After the read, so what was just judged
  * goes too, and apart from it: a move that fails is not a mailbox that cannot
  * be read.
+ *
+ * v13.83.0: and in the Junk folder of a mailbox read over IMAP. Gmail is moved
+ * in where Google allowed it, which the gateway knows; an IMAP mailbox where
+ * this read found a Junk folder and a server that can move one message to it.
  */
-async function moveHeld( account, secret, { call, fetchImpl } ) {
-  if ( account.provider !== 'gmail' || account.can_move !== true ) return;
+async function moveHeld( account, secret, { call, junk, fetchImpl, connect } ) {
+  const can = { gmail: account.can_move === true, imap: junk?.can_move === true };
+  if ( can[ account.provider ] !== true ) return;
   try {
     const { moves } = await call( `/accounts/${ account.id }/moves/due`, {} );
     if ( ! moves.length ) return;
-    const results = await moveGmail( secret, moves, { fetchImpl } );
+    const results = account.provider === 'imap' ? await moveImap( account, secret, moves, { connect } ) : await moveGmail( secret, moves, { fetchImpl } );
     if ( results.length ) await call( `/accounts/${ account.id }/moves/result`, { results } );
-    log( 'info', `[mail] account ${ account.id }: ${ results.filter( ( r ) => r.ok ).length } of ${ moves.length } moves between the inbox and Spam made` );
+    log( 'info', `[mail] account ${ account.id }: ${ results.filter( ( r ) => r.ok ).length } of ${ moves.length } moves between the inbox and ${ account.provider === 'imap' ? 'Junk' : 'Spam' } made` );
   } catch ( err ) { log( 'warn', `[mail] account ${ account.id }: held mail was not moved (${ errorCode( err ) })` ); }
 }
 
@@ -79,8 +85,8 @@ export async function pollAccount( account, { call = mustCall, readers = { imap:
     const forMicrosoft = account.provider !== 'microsoft' ? {} : { client: openClient( account ), onRenewed: ( token ) => { renewed = { credential: { was: account.credential_ref, now: resealCredential( account, token ) } }; } };
     const late = new Promise( ( _, reject ) => { timer = setTimeout( () => reject( new MailError( 'poll_timeout' ) ), POLL_TIMEOUT_MS ); } );
     const r = await Promise.race( [ reader( account, secret, { onMessage, wanted, ...forMicrosoft, ...readerOpts } ), late ] );
-    await call( `/accounts/${ account.id }/poll-result`, { ok: true, cursor: r.cursor, ...renewed } );
-    await moveHeld( account, secret, { call, fetchImpl: readerOpts.fetchImpl } );
+    await call( `/accounts/${ account.id }/poll-result`, { ok: true, cursor: r.cursor, ...( r.junk ? { junk: r.junk } : {} ), ...renewed } );
+    await moveHeld( account, secret, { call, junk: r.junk, fetchImpl: readerOpts.fetchImpl, connect: readerOpts.connect } );
     if ( counts.stored || r.more ) log( 'info', `[mail] account ${ account.id }: ${ counts.stored } new, ${ counts.duplicate } already held, ${ r.skipped } out of scope${ r.more ? ', more waiting' : '' }` );
     return { ok: true, ...counts, skipped: r.skipped, more: r.more };
   } catch ( err ) {

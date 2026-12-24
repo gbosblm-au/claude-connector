@@ -248,6 +248,14 @@ export const STORE_WRITE_SITES = {
   // writes PERSONALITY.md (retired), so its write site is gone from source.
   'tools/skill-modular.js|handleDispatchRuleAdd|writeFileSync':      { family: null, reason: 'DISPATCH_RULES.json: a dispatch input outside the store families; ledgered (H-3)' },
   'tools/manifest-fragments.js|writeModuleFragment|writeFileSync':   { family: 'references', guard: 'caller', reason: 'reached only through module-intake registerModuleWithIntake, after handleModuleWrite has guarded the references family' },
+  // v13.82.0: these moves of a module file ask guardStoreWrite first (storeHeldElsewhere). Until then they did not.
+  'tools/module-files.js|(module)|renameSync':                      { family: 'modules', guard: 'guardStoreWrite' },
+  'tools/module-files.js|(module)|unlinkSync':                      { family: 'modules', guard: 'guardStoreWrite' },
+  'tools/module-files.js|(module)|writeFileSync':                   { family: 'references', guard: 'guardStoreWrite' },
+  'tools/module-files.js|writeFragmentAtomic|writeFileSync':        { family: 'references', guard: 'caller', reason: 'reached only from quarantineModuleFile and restoreModuleFile, after storeHeldElsewhere' },
+  'tools/module-files.js|writeFragmentAtomic|renameSync':           { family: 'references', guard: 'caller', reason: 'the same write, its atomic rename' },
+  'tools/module-files.js|writeDurable|renameSync':                  { family: null, reason: 'the module event log under module-history, outside the store families' },
+  'tools/skill-modular.js|(module)|writeFileSync':                  { family: null, reason: 'DISPATCH_RULES.json, the fire counts of learned linkages: outside the store families; ledgered (H-3)' },
   'tools/skill.js|writeMeta|writeFileSync':                          { family: null, reason: 'canonical SKILL.md metadata, outside the store families' },
   'tools/skill.js|writeHistory|writeFileSync':                       { family: null, reason: 'canonical SKILL.md history, outside the store families' },
   'tools/skill.js|writeAdditionsMeta|writeFileSync':                 { family: null, reason: 'staged-additions metadata, outside the store families' },

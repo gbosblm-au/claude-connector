@@ -1,5 +1,5 @@
 /**
- * src/tests/dependency-advisories.test.js   (claude-connector 13.81.0)
+ * src/tests/dependency-advisories.test.js   (claude-connector 13.81.0, 13.82.0)
  *
  * The faults that were published against the web framework's packages, tried on
  * the packages that are installed. The first one mattered: a request body that
@@ -14,7 +14,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { once } from 'node:events';
-import { existsSync, readFileSync } from 'node:fs';
+import { existsSync, readFileSync, readdirSync } from 'node:fs';
 import http from 'node:http';
 import { createRequire } from 'node:module';
 import net from 'node:net';
@@ -37,6 +37,9 @@ const FIXED = Object.freeze( {
   'proxy-addr':  '2.0.8',   // GHSA-jqcg-44mw-7w3h
   qs:            '6.16.1',  // GHSA-x5fp-wj9c-mxmx, GHSA-4mjr-xmp4-gh2g, GHSA-6pq8-jhm2-2vcw
   semver:        '7.8.6',   // GHSA-rfgr-cjwv-66j6
+  // 13.82.0. Where the fix is in more than one line of versions, the first in each.
+  '@hono/node-server': '2.1.3', '@modelcontextprotocol/sdk': '1.31.1', 'brace-expansion': { 1: '1.1.21', 2: '2.1.7' }, 'cross-spawn': '7.1.1', 'css-what': '8.0.1', 'csv-parse': '7.0.2',
+  'fast-uri': '3.1.9', hono: '4.13.25', 'ip-address': '10.7.4', nodemailer: '10.1.4', parse5: '8.1.1', tmp: '0.2.6', undici: '7.30.1', unzipper: '0.12.5', uuid: '11.1.1', ws: '8.22.3', zod: '4.6.6',
 } );
 
 async function listen( app ) {
@@ -149,6 +152,18 @@ test( 'proxy-addr: an IPv4 address written as IPv6 is not taken for one of the p
   assert.equal( compile( '10.0.0.0/8' )( '::ffff:10.1.2.3' ), true, 'a proxy that is one still is' );
 } );
 
+test( 'domutils is held at 3 and why: cheerio calls what 4 no longer has, so the pages given to it are bounded instead', async () => {
+  // Its published faults are all of a page nested or repeated without end. src/tests/hostile-pages.test.js holds the bounds.
+  const lock = JSON.parse( readFileSync( join( ROOT, 'package-lock.json' ), 'utf8' ) ).packages;
+  assert.equal( lock[ 'node_modules/domutils' ].version.split( '.' )[ 0 ], '3' );
+  const { load } = await import( 'cheerio' );
+  assert.equal( load( '<p>a<b>c</b>' )( 'p > b' ).text(), 'c' );
+  // Nothing here gives cheerio a page of its own accord.
+  const src = join( ROOT, 'src' );
+  const users = readdirSync( src, { recursive: true } ).map( String ).filter( ( f ) => f.endsWith( '.js' ) && ! f.includes( 'tests' ) && /from ['"]cheerio['"]/.test( readFileSync( join( src, f ), 'utf8' ) ) );
+  assert.deepEqual( users, [ join( 'utils', 'boundedHtml.js' ) ] );
+} );
+
 test( 'the fixed versions are the ones locked and the ones on disk, in every copy', () => {
   const parts = ( v ) => v.split( '.' ).map( Number );
   const atLeast = ( v, min ) => { const [ a, b ] = [ parts( v ), parts( min ) ]; for ( let i = 0; i < 3; i ++ ) if ( a[ i ] !== b[ i ] ) return a[ i ] > b[ i ]; return true; };
@@ -158,7 +173,8 @@ test( 'the fixed versions are the ones locked and the ones on disk, in every cop
     const copies = Object.entries( lock ).filter( ( [ path ] ) => path.endsWith( `node_modules/${ name }` ) );
     assert.ok( copies.length, `${ name } is in the lock file` );
     for ( const [ path, { version } ] of copies ) {
-      assert.ok( atLeast( version, min ), `${ path } is ${ version }, and the fix is in ${ min }` );
+      const from = typeof min === 'string' ? min : min[ version.split( '.' )[ 0 ] ];
+      assert.ok( from && atLeast( version, from ), `${ path } is ${ version }, and the fix is in ${ from }` );
       const disk = join( ROOT, path, 'package.json' );
       if ( existsSync( disk ) ) assert.equal( JSON.parse( readFileSync( disk, 'utf8' ) ).version, version, `${ path } on disk is not what is locked: run npm ci` );
     }

@@ -1,6 +1,6 @@
 {
   "name": "claude-connector",
-  "version": "13.81.0",
+  "version": "13.83.0",
   "description": "MCP server for Claude with persistent memory, real-time web search, news search, LinkedIn connections lookup, TrueSource outreach email send/tracking/scheduling, Google Drive/Calendar/Sheets integration, Slack/Teams messaging, inbound webhooks, WordPress publishing, image search/download, psychology assessment, plus comprehensive statistical analysis and machine learning + multi-tenant client gateway support",
   "type": "module",
   "main": "src/index.js",
@@ -61,6 +61,7 @@
     "wo-2026-12-14-06:mutations": "node scripts/verify-wo-2026-12-14-06-mutations.mjs",
     "wo-2026-12-14-06:search": "node scripts/wo-2026-12-14-06-tool-surface-search.mjs",
     "wo-2026-12-15-01:mutations": "node scripts/verify-wo-2026-12-15-01-mutations.mjs",
+    "release-13.82.0:mutations": "node scripts/verify-release-13-82-0-mutations.mjs",
     "wo-2026-12-15-01:search": "node scripts/wo-2026-12-15-01-personality-reader-search.mjs",
     "mandatory-load-gate": "node scripts/mandatory-load-gate.mjs",
     "test:module-read": "node src/tests/module-read-resolve.test.js",
@@ -96,11 +97,11 @@
     "test:wo-2026-12-01-04": "node --test src/tests/wo-2026-12-01-04-log-and-budget.test.js"
   },
   "dependencies": {
-    "@modelcontextprotocol/sdk": "^1.0.4",
+    "@modelcontextprotocol/sdk": "^1.32.3",
     "better-sqlite3": "^11.3.0",
     "cheerio": "^1.2.0",
     "compression": "^1.8.2",
-    "csv-parse": "^5.5.6",
+    "csv-parse": "^7.0.3",
     "dotenv": "^16.4.5",
     "exceljs": "^4.4.0",
     "express": "^5.2.1",
@@ -116,15 +117,31 @@
     "ml-regression-multivariate-linear": "^2.0.4",
     "ml-regression-polynomial": "^3.0.0",
     "ml-regression-simple-linear": "^2.0.4",
-    "node-cron": "^3.0.3",
-    "nodemailer": "^6.10.1",
+    "node-cron": "^4.6.0",
+    "nodemailer": "^10.6.7",
+    "parse5-htmlparser2-tree-adapter": "^8.0.2",
     "simple-statistics": "^7.8.7",
-    "uuid": "^10.0.0",
-    "ws": "^8.21.3",
-    "zod": "^3.23.8"
+    "uuid": "^11.1.1",
+    "ws": "^8.23.4",
+    "zod": "^4.6.7"
+  },
+  "overrides": {
+    "exceljs": {
+      "unzipper": "0.12.5",
+      "uuid": "^11.1.1"
+    },
+    "cheerio": {
+      "css-what": "8.1.0",
+      "parse5": "8.1.1",
+      "parse5-htmlparser2-tree-adapter": "$parse5-htmlparser2-tree-adapter",
+      "parse5-parser-stream": "8.1.1"
+    },
+    "parse5-htmlparser2-tree-adapter": {
+      "parse5": "8.1.1"
+    }
   },
   "engines": {
-    "node": ">=20.0.0"
+    "node": ">=20.19.0"
   },
   "keywords": [
     "mcp",

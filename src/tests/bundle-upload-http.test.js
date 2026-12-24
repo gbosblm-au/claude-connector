@@ -71,7 +71,8 @@ after(() => {
 async function upload(filename, bytes, extra = {}) {
   const r = await fetch(`${base}/data/upload`, {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
+    // v13.82.0: the route takes a file from a holder of a key or of a pass (request-safety.test.js), not from anyone.
+    headers: { 'Content-Type': 'application/json', Authorization: 'Bearer bundle-upload-test-key-0123456789' },
     body: JSON.stringify({ filename, content_base64: Buffer.from(bytes).toString('base64'), ...extra }),
   });
   return { status: r.status, json: await r.json() };

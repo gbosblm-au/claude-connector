@@ -33,10 +33,11 @@
 //   sensitive to JSON property ordering in the tool response. The original single
 //   combined regex required "id" to precede "name" in the same JSON object.
 
-import { randomUUID, createHash } from "node:crypto";
+import { randomUUID, createHash, createHmac, timingSafeEqual } from "node:crypto";
 import { DateTime } from "luxon";
 import { config } from "../config.js";
 import { log } from "./logger.js";
+import { resolveSigningSecret } from "./signedUrls.js";
 
 // Drive API access reuses the helpers exported from the existing googleDrive
 // module. We import them lazily to avoid circular import issues at startup.
@@ -78,7 +79,19 @@ export function buildTrackingPixelUrl(tracking_id) {
 
 export function buildClickTrackedUrl(tracking_id, originalUrl) {
   const base = (config.trackingBaseUrl || "").replace(/\/$/, "");
-  return `${base}/track/click?id=${encodeURIComponent(tracking_id)}&url=${encodeURIComponent(originalUrl)}`;
+  return `${base}/track/click?id=${encodeURIComponent(tracking_id)}&url=${encodeURIComponent(originalUrl)}&sig=${clickSignature(tracking_id, originalUrl)}`;
+}
+
+// v13.82.0: a tracked link is signed, so /track/click can tell an address this
+// connector wrote from one somebody else did.
+function clickSignature(tracking_id, originalUrl) {
+  return createHmac("sha256", resolveSigningSecret(log)).update(`click\n${tracking_id}\n${originalUrl}`).digest("base64url").slice(0, 32);
+}
+
+/** @returns {boolean} whether this connector made the link */
+export function clickSignatureOk(tracking_id, originalUrl, sig) {
+  if (typeof tracking_id !== "string" || typeof originalUrl !== "string" || !/^[\w-]{32}$/.test(String(sig ?? ""))) return false;
+  return timingSafeEqual(Buffer.from(String(sig)), Buffer.from(clickSignature(tracking_id, originalUrl)));
 }
 
 // -----------------------------------------------------------------------

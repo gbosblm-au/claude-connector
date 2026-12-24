@@ -83,15 +83,11 @@ const PUBLIC_ROUTES = [
   // Memory corpus export. Enforces its own MEMORY_AUTH_TOKEN bearer.
   { exact: '/memory/admin/dump' },
 
-  // Document upload used by the browser chat surface. Enforces the upload
-  // extension allowlist and denylist plus a size cap internally.
-  //
-  // RESIDUAL RISK, flagged for the platform owner: this endpoint is still
-  // unauthenticated, because the browser cannot hold MCP_API_KEY without
-  // disclosing it. The audit scoped only /data/upload-binary for removal
-  // (TNX-C-003) and endorsed this handler's extension policy as the control.
-  // The durable fix is a short-lived per-session upload token minted by the
-  // Gateway Service; that is Phase 1 work, not Phase 0.
+  // Document upload used by the browser chat surface. Exempt from the key here
+  // because the browser cannot hold it, and checked in the handler (v13.82.0):
+  // a file is taken with a pass the gateway signed for a signed-in user
+  // (src/utils/uploadGrant.js), or with a key of this connector. Listing what
+  // has been uploaded needs a key.
   { exact: '/data/upload' },
 
   // Document download and preview. Both enforce DOCUMENT_DOWNLOAD_TOKEN or
@@ -336,6 +332,17 @@ function extractToken( req ) {
   if ( typeof alt === 'string' && alt.trim() ) return alt.trim();
 
   return '';
+}
+
+/**
+ * Whether the request carries this connector's own key (v13.82.0). For the
+ * routes that are exempt from the gate and accept it all the same.
+ *
+ * @param {import('express').Request} req
+ * @returns {boolean}
+ */
+export function presentsMcpKey( req ) {
+  return tokenMatches( extractToken( req ) );
 }
 
 /**

@@ -58,6 +58,7 @@ import { tenantAuthMiddleware, logTenantModeStatus, isTenantMode } from './middl
 import {
   assertConfigured        as assertMcpAuthConfigured,
   mcpAuthMiddleware,
+  presentsMcpKey,
   assertAllRoutesCovered,
   describeAllowlist       as describeAuthAllowlist,
 }                                                                  from './middleware/mcpAuth.js';
@@ -66,6 +67,9 @@ import { resolveContained, isSafeFilename }                        from './utils
 // v12.37.0: internal configuration bridge (GET|POST /internal/config/env).
 import { createInternalConfigHandler }                             from './utils/internalConfig.js';
 // TNX-FEAT-SIGNEDURLS: per-file HMAC signed download links.
+import { createBodyGate } from './middleware/bodyGate.js';
+import { verifyUploadGrant } from './utils/uploadGrant.js';
+import { createMcpSessions } from './utils/mcpSessions.js';
 import { verifySignedRequest, signedLinksEnabled, resolveSigningSecret, linkExpirySeconds } from './utils/signedUrls.js';
 // v13.37.0 -- TENAX-2026-10-09-01 C-CALIBRATION: reaper >= link, enforced.
 import { calibrateDownloadsTtl } from './utils/retentionCalibration.js';
@@ -463,6 +467,7 @@ import {
   hashIp,
   getSendMetadata,
   incrementOpen,
+  clickSignatureOk,
 } from "./utils/tracking.js";
 import { startScheduler, flushScheduleStore } from "./utils/scheduler.js";
 // v13.76.0 (WORK-ORDER-2026-12-23-01): email intake. Reading, Tier 0, review tools, and the dispatch of a confirmed send.
@@ -1957,10 +1962,26 @@ function allowsLargeBody(pathname) {
 const smallJsonParser = express.json({ limit: SMALL_BODY_LIMIT });
 const largeJsonParser = express.json({ limit: LARGE_BODY_LIMIT });
 
-app.use((req, res, next) => {
-  const parser = allowsLargeBody(req.path) ? largeJsonParser : smallJsonParser;
-  parser(req, res, next);
-});
+/**
+ * The upload pass in a request, checked. It comes as a bearer token, which a
+ * page has always been allowed to send here: a header of its own would have
+ * been refused by the browser until this version was running.
+ */
+const uploadPass = (req) => verifyUploadGrant(/^Bearer\s+(\S+)$/i.exec(String(req.headers.authorization || ""))?.[1], RAILWAY_RESTORE_TOKEN);
+
+/**
+ * Whether the headers carry a key this connector knows (v13.82.0). Asked before
+ * a large body is read (src/middleware/bodyGate.js); each route still makes its
+ * own check of the key it takes.
+ * @param {import('express').Request} req
+ * @returns {boolean}
+ */
+function knownCaller(req) {
+  if (presentsMcpKey(req)) return true;
+  if (constantTimeEquals(String(req.headers["x-railway-restore-token"] || "").trim(), RAILWAY_RESTORE_TOKEN)) return true;
+  if (constantTimeEquals(String(req.headers["x-upload-key"] || ""), UPLOAD_API_KEY)) return true;
+  return req.path === "/data/upload" && uploadPass(req).ok;
+}
 
 // ---------------------------------------------------------------------------
 // CORS  (v12.28.0 -- remediates TNX-C-008)
@@ -2049,6 +2070,14 @@ app.use((req, res, next) => {
 // src/middleware/mcpAuth.js with a written justification each.
 // ---------------------------------------------------------------------------
 app.use(mcpAuthMiddleware);
+
+// v13.82.0: bodies are read here and no sooner. A route behind the key has
+// already refused whoever does not hold it, and a large body on the others is
+// read only for a caller who has shown a key.
+app.use(createBodyGate({
+  small: smallJsonParser, large: largeJsonParser, smallLimit: SMALL_BODY_LIMIT,
+  allowsLarge: allowsLargeBody, known: knownCaller,
+}));
 
 // ---------------------------------------------------------------------------
 // Rate limiting  (v12.28.0 -- TNX-C-001 resolution item 5)
@@ -2385,9 +2414,14 @@ app.get("/memory/admin/dump", (req, res) => {
 // SCOPE-04 -- Tracking endpoints
 // -----------------------------------------------------------------------
 
+/** The caller's address as the proxy saw it. What a caller writes in X-Forwarded-For comes before that and is not believed (v13.82.0). */
 function clientIp(req) {
-  const fwd = (req.headers["x-forwarded-for"] || "").toString().split(",")[0].trim();
-  return fwd || req.ip || req.connection?.remoteAddress || "";
+  return req.ip || req.socket?.remoteAddress || "";
+}
+
+/** Text as it may stand in a page. */
+function html(v) {
+  return String(v ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 }
 
 app.get("/track/open", async (req, res) => {
@@ -2477,6 +2511,19 @@ app.get("/track/click", async (req, res) => {
     log("warn", `track/click handler error: ${err.message}`);
   }
 
+  // v13.82.0: only an address this connector put in an email is followed at
+  // once. Any other would let a stranger send people anywhere under this name.
+  // A link from an email sent before then has no signature, and still works
+  // with one press.
+  if (target !== SAFE_FALLBACK && !clickSignatureOk(req.query.id, req.query.url, req.query.sig)) {
+    res.setHeader("Cache-Control", "no-store");
+    res.status(200).type("html").send(`<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width"><meta name="robots" content="noindex"><title>Continue</title></head>
+    <body style="font-family:sans-serif;max-width:600px;margin:60px auto;padding:20px">
+      <p>This link goes to <strong>${html(new URL(target).host)}</strong>.</p>
+      <p><a href="${html(target)}" rel="noreferrer nofollow">Continue</a></p>
+    </body></html>`);
+    return;
+  }
   res.redirect(302, target);
 });
 
@@ -2489,7 +2536,7 @@ app.get("/auth/linkedin/callback", async (req, res) => {
   if (error) {
     res.status(400).send(`<html><body style="font-family:sans-serif;max-width:600px;margin:40px auto;padding:20px">
       <h2 style="color:#c00">LinkedIn Authorization Failed</h2>
-      <p><strong>Error:</strong> ${error}</p><p>${error_description || ""}</p>
+      <p><strong>Error:</strong> ${html(error)}</p><p>${html(error_description)}</p>
       <p>Close this tab and call <code>linkedin_start_oauth</code> again in Claude.</p>
     </body></html>`);
     return;
@@ -2548,7 +2595,7 @@ app.get("/auth/linkedin/callback", async (req, res) => {
   } catch (err) {
     log("error", `LinkedIn callback error: ${err.message}`);
     res.status(500).send(`<html><body style="font-family:sans-serif;max-width:600px;margin:40px auto;padding:20px">
-      <h2 style="color:#c00">Server Error</h2><p>${err.message}</p>
+      <h2 style="color:#c00">Server Error</h2><p>${html(err.message)}</p>
       <p>Try <code>linkedin_start_oauth</code> again in Claude.</p>
     </body></html>`);
   }
@@ -2557,7 +2604,8 @@ app.get("/auth/linkedin/callback", async (req, res) => {
 // -----------------------------------------------------------------------
 // Streamable HTTP - PRIMARY MCP TRANSPORT FOR CLAUDE.AI
 // -----------------------------------------------------------------------
-const streamableSessions = {};
+const streamableSessions = createMcpSessions({ log });
+streamableSessions.start();
 
 // v12.0.0: Tenant authentication gate.
 // In tenant mode, validates the API key against the TrueSource Client Gateway
@@ -2565,20 +2613,28 @@ const streamableSessions = {};
 app.all("/mcp", mcpRateLimiter, tenantAuthMiddleware, async (req, res) => {
   const sessionId = req.headers["mcp-session-id"];
   try {
-    if (sessionId && streamableSessions[sessionId]) {
-      await streamableSessions[sessionId].handleRequest(req, res, req.body);
+    const current = sessionId ? streamableSessions.use(sessionId, res) : null;
+    if (current) {
+      await current.handleRequest(req, res, req.body);
+      return;
+    }
+    if (sessionId) {
+      // v13.82.0: 404 and not 400. It is what tells an MCP client that its
+      // session has ended, after a redeploy or a day unused, and to start
+      // another. With 400 it kept asking for the old one.
+      res.status(404).json({ jsonrpc: "2.0", error: { code: -32001, message: "Session not found" }, id: null });
       return;
     }
     if (!sessionId && req.method === "POST" && isInitializeRequest(req.body)) {
       const transport = new StreamableHTTPServerTransport({ sessionIdGenerator: () => randomUUID() });
       const server = createMcpServer(req.tenantContext || null);
       transport.onclose = () => {
-        if (transport.sessionId) { delete streamableSessions[transport.sessionId]; }
+        if (transport.sessionId) { streamableSessions.remove(transport.sessionId); }
       };
       await server.connect(transport);
       await transport.handleRequest(req, res, req.body);
       if (transport.sessionId) {
-        streamableSessions[transport.sessionId] = transport;
+        streamableSessions.add(transport.sessionId, transport);
         log("info", `New session: ${transport.sessionId}`);
       }
       return;
@@ -2616,6 +2672,12 @@ app.post("/messages", mcpRateLimiter, async (req, res) => {
 // Inbound Webhook receiver (v8.0.0)
 // -----------------------------------------------------------------------
 app.post("/webhook", async (req, res) => {
+  // v13.82.0: with no secret set there is no way to tell who is calling, and
+  // what arrives here is read by the assistant. It was open; it is now shut.
+  if (!config.webhookSecret.trim()) {
+    res.status(503).json({ error: "WEBHOOK_SECRET is not set, so this endpoint is off. Set it on the connector and send it as X-Webhook-Secret." });
+    return;
+  }
   if (!validateWebhookSecret(req.headers)) {
     res.status(401).json({ error: "Invalid or missing X-Webhook-Secret header." });
     return;
@@ -2627,10 +2689,7 @@ app.post("/webhook", async (req, res) => {
     payload = { raw: String(req.body || "") };
   }
 
-  const sourceIp =
-    (req.headers["x-forwarded-for"] || "").toString().split(",")[0].trim() ||
-    req.ip ||
-    "";
+  const sourceIp = clientIp(req);
 
   try {
     const eventId = enqueueWebhookEvent(payload, sourceIp, req.headers);
@@ -3114,7 +3173,26 @@ if (UPLOAD_SWEEP_ENABLED) {
 }
 
 
-app.post('/data/upload', async (req, res) => {
+/** Whether a caller holds a key of this connector (v13.82.0). */
+const holdsKey = (req) => presentsMcpKey(req) || constantTimeEquals(String(req.headers['x-railway-restore-token'] || '').trim(), RAILWAY_RESTORE_TOKEN);
+
+app.post('/data/upload', mcpRateLimiter, async (req, res) => {
+  // v13.82.0: a file is taken from a signed-in user of the gateway, who has a
+  // pass for it, or from a caller with a key. It was taken from anyone.
+  if (!holdsKey(req)) {
+    const pass = uploadPass(req);
+    if (!pass.ok) {
+      const off = pass.reason === 'not_configured';
+      log('warn', `upload refused: ${pass.reason}`);
+      return res.status(off ? 503 : 401).json({
+        success: false,
+        error: off ? 'RAILWAY_RESTORE_TOKEN is not set on the connector, so an upload cannot be checked.'
+          : pass.reason === 'expired' ? 'The upload pass has expired. Try again.' : 'Sign in to upload a file. If you are signed in, reload the page.',
+        error_kind: off ? 'upload_not_configured' : 'upload_not_allowed',
+        reason: pass.reason,
+      });
+    }
+  }
   try {
     ensureUploadDir();
     const { filename, content_base64, mime_type, ttl_hours, category } = req.body || {};
@@ -3186,9 +3264,9 @@ app.post('/data/upload', async (req, res) => {
     // from the name.
     //
     // v13.29.0 also ingested an archive here when the body carried
-    // bundle: true. That is REMOVED. This route is unauthenticated by design
-    // (the browser cannot hold MCP_API_KEY), and ingestBundle keys a bundle on
-    // its name and replaces any live manifest at that id. An unauthenticated
+    // bundle: true. That is REMOVED. A pass for this route says that someone is
+    // signed in and not that they may change a bundle, and ingestBundle keys a bundle on
+    // its name and replaces any live manifest at that id. A
     // request naming an existing bundle could therefore substitute its content,
     // and every MCP-authenticated read afterwards would serve the substituted
     // tree into a session with a full tool surface. Ingest now happens only
@@ -3215,7 +3293,9 @@ app.post('/data/upload', async (req, res) => {
 });
 
 // GET /data/upload — list uploaded files
-app.get('/data/upload', (_req, res) => {
+// v13.82.0: with a key only. It gave every file's name and place to anyone.
+app.get('/data/upload', (req, res) => {
+  if (!holdsKey(req)) return res.status(401).json({ error: 'A key of this connector is needed to list uploads.' });
   try {
     ensureUploadDir();
     const files = readdirSync(USER_DATA_UPLOAD_DIR)
@@ -4817,7 +4897,7 @@ httpServer.listen(PORT, HOST, () => {
   log("info", "Psychology endpoints: ENABLED (emotion/taxonomy, sentiment/analyze, alignment/assess)");
   log("info", `Calendar: ${config.googleCalendarId || "primary"} | Sheets: ${config.googleSheetsId || "not configured"}`);
   log("info", `Slack: ${config.slackBotToken ? "CONFIGURED" : "not configured"} | Teams: ${config.teamsWebhookUrl ? "CONFIGURED" : "not configured"}`);
-  log("info", `Webhook receiver: POST /webhook | Secret: ${config.webhookSecret ? "CONFIGURED" : "OPEN (set WEBHOOK_SECRET)"}`);
+  log("info", `Webhook receiver: POST /webhook | ${config.webhookSecret.trim() ? "secret set" : "off (WEBHOOK_SECRET is not set)"}`);
   log("info", `Web page fetch: ENABLED (web_fetch_page)`);
   log("info", `Drive overwrite: google_drive_overwrite_file | Legacy google_drive_upload: REMOVED`);
 
@@ -4966,7 +5046,7 @@ installShutdownHandlers({
   // torn down or close() blocks on whichever was missed.
   getSseSessions: () => [
     ...Object.values(sseSessions || {}),
-    ...Object.values(streamableSessions || {}),
+    ...streamableSessions.transports(),
   ],
 
   flushHooks: [

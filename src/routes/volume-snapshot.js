@@ -468,9 +468,11 @@ export function registerVolumeSnapshotRoutes(app) {
   // -------------------------------------------------------------------------
   app.post(
     '/volume-restore',
+    // v13.82.0: the token first and the archive after. It was the other way
+    // round, so a stranger's archive was held in memory before it was refused.
+    (req, res, next) => { if (authorise(req, res)) next(); },
     express.raw({ type: () => true, limit: `${MAX_MB}mb` }),
     async (req, res) => {
-      if (!authorise(req, res)) return;
 
       const body = req.body;
 

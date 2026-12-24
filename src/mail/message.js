@@ -5,7 +5,7 @@
 // in this service asks a mail server for one.
 // ---------------------------------------------------------------------------
 
-import addressparser from 'nodemailer/lib/addressparser/index.js';
+import addressparser from 'nodemailer/lib/addressparser';
 import libmime from 'libmime';
 import { htmlToText, linksInText } from './htmlText.js';
 

@@ -42,6 +42,10 @@ const literal = ( s ) => `{${ Buffer.byteLength( s ) }}\r\n${ Buffer.from( s, 'u
 /**
  * @param {{ key, cert }} tls
  * @param {object} box  { password, folders: { <path>: { flags?, uidvalidity, messages: [ { uid, date, headers, structure, parts: { '1': { mime, body } } } ] } } }
+ *   v13.83.0, for moving: capability (what the server says it can do, beyond IMAP4rev1 and AUTH=PLAIN), refuse (a list of commands
+ *   answered NO, such as 'UID MOVE'), noCopyUid (it does not say what number a moved message was given), dropAfter (a command after
+ *   whose work the connection is lost), and for a folder readOnly. A folder opened with EXAMINE refuses every change, and CLOSE on one opened with SELECT
+ *   removes every message in it that is marked as deleted, as the protocol has it.
  * @returns {Promise<{ port: number, commands: string[], close: () => Promise<void> }>}
  */
 export async function fakeImap( tls, box ) {
@@ -50,6 +54,7 @@ export async function fakeImap( tls, box ) {
   const server = createServer( tls, ( socket ) => {
     sockets.add( socket );
     let folder = null;
+    let writable = false;
     let waiting = null;
     const send = ( s ) => { if ( ! socket.destroyed ) socket.write( `${ s }\r\n`, 'latin1' ); };
     send( '* OK ready' );
@@ -60,7 +65,7 @@ export async function fakeImap( tls, box ) {
       if ( ! tag ) return;
       commands.push( /^(?:LOGIN|AUTHENTICATE)/i.test( rest ) ? rest.split( ' ' )[ 0 ] : rest );
       const verb = rest.toUpperCase();
-      if ( verb.startsWith( 'CAPABILITY' ) ) { send( '* CAPABILITY IMAP4rev1 AUTH=PLAIN SPECIAL-USE UIDPLUS' ); return send( `${ tag } OK` ); }
+      if ( verb.startsWith( 'CAPABILITY' ) ) { send( `* CAPABILITY IMAP4rev1 AUTH=PLAIN ${ box.capability ?? 'SPECIAL-USE UIDPLUS' }`.trimEnd() ); return send( `${ tag } OK` ); }
       if ( verb.startsWith( 'AUTHENTICATE PLAIN' ) ) {
         const initial = rest.split( ' ' )[ 2 ];
         if ( initial ) return signIn( tag, Buffer.from( initial, 'base64' ).toString( 'utf8' ).split( '\u0000' )[ 2 ] );
@@ -83,7 +88,33 @@ export async function fakeImap( tls, box ) {
         send( '* 0 RECENT' );
         send( `* OK [UIDVALIDITY ${ folder.uidvalidity }] ok` );
         send( `* OK [UIDNEXT ${ next }] ok` );
-        return send( `${ tag } OK [READ-ONLY] opened` );
+        writable = verb.startsWith( 'SELECT' ) && ! folder.readOnly;
+        if ( writable ) send( '* OK [PERMANENTFLAGS (\\Deleted \\Seen \\*)] ok' );
+        return send( `${ tag } OK [READ-${ writable ? 'WRITE' : 'ONLY' }] opened` );
+      }
+      const change = /^(UID MOVE|UID COPY|UID STORE|UID EXPUNGE|EXPUNGE)\b ?(\d+)? ?(.*)$/i.exec( rest );
+      if ( change ) {
+        const what = change[ 1 ].toUpperCase();
+        if ( ! writable ) return send( `${ tag } NO [READ-ONLY] this folder is open for reading` );
+        if ( box.refuse?.includes( what ) ) return send( `${ tag } NO not allowed` );
+        const uid = Number( change[ 2 ] );
+        const m = folder.messages.find( ( x ) => x.uid === uid );
+        const drop = ( gone ) => { for ( const x of gone ) { send( `* ${ folder.messages.indexOf( x ) + 1 } EXPUNGE` ); folder.messages.splice( folder.messages.indexOf( x ), 1 ); } };
+        let code = '';
+        if ( what === 'UID MOVE' || what === 'UID COPY' ) {
+          const to = box.folders[ change[ 3 ].replace( /^"|"$/g, '' ) ];
+          if ( ! to ) return send( `${ tag } NO [TRYCREATE] no such mailbox` );
+          if ( m ) {
+            const given = Math.max( to.uidnext || 1, 1 + Math.max( 0, ...to.messages.map( ( x ) => x.uid ) ) );
+            to.messages.push( { ...m, uid: given } );
+            to.uidnext = given + 1;
+            if ( ! box.noCopyUid ) code = `[COPYUID ${ to.uidvalidity } ${ uid } ${ given }] `;
+            if ( what === 'UID MOVE' ) { if ( code ) send( `* OK ${ code }moved` ); code = ''; drop( [ m ] ); }
+          }
+        } else if ( what === 'UID STORE' ) { if ( m && /\+FLAGS/i.test( change[ 3 ] ) ) m.flags = [ ...new Set( [ ...( m.flags || [] ), ...change[ 3 ].match( /\\\w+/g ) ] ) ]; }
+        else drop( folder.messages.filter( ( x ) => x.flags?.includes( '\\Deleted' ) && ( what === 'EXPUNGE' || x.uid === uid ) ) );
+        if ( box.dropAfter === what ) return socket.destroy();
+        return send( `${ tag } OK ${ code }done` );
       }
       if ( verb.startsWith( 'UID SEARCH' ) ) {
         const range = /UID (\d+):\*/i.exec( rest.slice( 10 ) );
@@ -103,6 +134,7 @@ export async function fakeImap( tls, box ) {
         const m = folder.messages[ at ];
         if ( box.dropOn === uid ) return socket.destroy();
         const items = [ `UID ${ uid }` ];
+        if ( /\bFLAGS\b/i.test( rest ) ) items.push( `FLAGS (${ ( m.flags || [] ).join( ' ' ) })` );
         if ( /INTERNALDATE/i.test( rest ) ) items.push( `INTERNALDATE ${ q( m.internal || '22-Dec-2026 09:00:00 +0000' ) }` );
         if ( /BODYSTRUCTURE/i.test( rest ) ) items.push( `BODYSTRUCTURE ${ m.structure }` );
         if ( /RFC822\.SIZE/i.test( rest ) ) items.push( 'RFC822.SIZE 1000' );
@@ -116,6 +148,7 @@ export async function fakeImap( tls, box ) {
         send( `* ${ at + 1 } FETCH (${ items.join( ' ' ) })` );
         return send( `${ tag } OK` );
       }
+      if ( verb.startsWith( 'CLOSE' ) && folder ) { if ( writable ) folder.messages = folder.messages.filter( ( x ) => ! x.flags?.includes( '\\Deleted' ) ); folder = null; writable = false; return send( `${ tag } OK closed` ); }
       if ( verb.startsWith( 'LOGOUT' ) ) { send( '* BYE' ); send( `${ tag } OK` ); return socket.end(); }
       return send( `${ tag } OK` );
     } );

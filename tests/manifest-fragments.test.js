@@ -186,8 +186,10 @@ test('deriveModuleEntry produces a dispatchable entry from path and content alon
   assert.equal(entry.id, 'travel-master-dispatch');
   assert.equal(entry.category, 'travel');
   assert.equal(entry.path, 'modules/travel/travel-master-dispatch.md');
-  assert.equal(entry.title, 'Travel & Holiday Planning Engine');
-  assert.ok(entry.triggers.keywords.includes('travel'));
+  // WO-2026-11-21-02 P7: a title is what was declared, never what a heading says.
+  assert.equal(entry.title, 'travel-master-dispatch');
+  assert.equal(deriveModuleEntry('travel/travel-master-dispatch.md', '---\ntitle: Travel & Holiday Planning Engine\n---\n# Something else\n').title, 'Travel & Holiday Planning Engine');
+  assert.deepEqual(entry.triggers.keywords, [], 'nor are triggers made from the path');
   assert.equal(entry.load_strategy, 'on_demand');
   assert.equal(entry.always_load, false);
 });

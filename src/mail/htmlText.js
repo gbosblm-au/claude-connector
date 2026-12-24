@@ -10,7 +10,7 @@
 // instruction to an assistant is likely to be.
 // ---------------------------------------------------------------------------
 
-import * as cheerio from 'cheerio';
+import { loadHtml } from '../utils/boundedHtml.js';
 import { linkHost } from './domains.js';
 
 /** Past this an HTML part is cut before it is parsed. */
@@ -36,12 +36,16 @@ function imageName( el ) {
  * @returns {{ text: string, links: Array<{ text: string, host: string|null, scheme: string }>, images: string[], hidden: string }}
  */
 export function htmlToText( html ) {
-  const $ = cheerio.load( String( html ?? '' ).slice( 0, MAX_HTML_CHARS ), { scriptingEnabled: false } );
+  const { $, flattened } = loadHtml( String( html ?? '' ).slice( 0, MAX_HTML_CHARS ), { scriptingEnabled: false } );
   const links = [];
   const images = [];
   const hidden = [];
-  let out = '';
-  const breakLine = () => { if ( out && ! out.endsWith( '\n' ) ) out += '\n'; };
+  // Kept as pieces and the last character of them. Asking a growing string how it ends, once for each paragraph, took time that
+  // grew with the square of the message (v13.82.0).
+  const parts = [];
+  let last = '';
+  const add = ( s ) => { if ( s ) { parts.push( s ); last = s[ s.length - 1 ]; } };
+  const breakLine = () => { if ( last && last !== '\n' ) add( '\n' ); };
 
   // An explicit stack: a message nested thousands deep must not be able to overflow the call stack.
   const stack = $.root().contents().toArray().reverse().map( ( node ) => ( { node, hide: false } ) );
@@ -54,7 +58,7 @@ export function htmlToText( html ) {
     if ( node.type === 'text' ) {
       const t = String( node.data || '' ).replace( /[\s\u00a0]+/g, ' ' );
       if ( hide ) { if ( t.trim() && hidden.length < 200 ) hidden.push( t.slice( 0, 2000 ) ); continue; }
-      out += /\s$/.test( out ) || ! out ? t.replace( /^ /, '' ) : t;
+      add( ! last || /\s/.test( last ) ? t.replace( /^ /, '' ) : t );
       if ( open.length ) open[ open.length - 1 ].text += t;
       continue;
     }
@@ -63,17 +67,17 @@ export function htmlToText( html ) {
       if ( NEVER.has( name ) ) continue;
       const attribs = node.attribs || {};
       const hideNow = hide || 'hidden' in attribs || HIDDEN.test( String( attribs.style || '' ) );
-      if ( name === 'br' ) { if ( ! hideNow ) out += '\n'; continue; }
+      if ( name === 'br' ) { if ( ! hideNow ) add( '\n' ); continue; }
       if ( name === 'img' ) {
         const label = imageName( node );
         if ( images.length < 50 ) images.push( label );
         const size = [ attribs.width, attribs.height ].map( ( v ) => parseInt( v, 10 ) );
-        if ( ! hideNow && ! size.some( ( n ) => n <= 2 ) ) out += `[image: ${ label }]`;
+        if ( ! hideNow && ! size.some( ( n ) => n <= 2 ) ) add( `[image: ${ label }]` );
         continue;
       }
-      if ( name === 'td' || name === 'th' ) { if ( ! hideNow && out && ! /\s$/.test( out ) ) out += ' '; }
+      if ( name === 'td' || name === 'th' ) { if ( ! hideNow && last && ! /\s/.test( last ) ) add( ' ' ); }
       const block = BLOCK.has( name );
-      if ( block && ! hideNow ) { breakLine(); if ( name === 'li' ) out += '- '; }
+      if ( block && ! hideNow ) { breakLine(); if ( name === 'li' ) add( '- ' ); }
       if ( block && ! hideNow ) stack.push( { close: breakLine } );
       if ( name === 'a' && attribs.href && ! hideNow ) {
         const link = { text: '', ...linkHost( attribs.href ) };
@@ -83,13 +87,17 @@ export function htmlToText( html ) {
           link.text = link.text.replace( /\s+/g, ' ' ).trim().slice( 0, 200 );
           if ( ! link.scheme ) return;
           if ( links.length < 300 ) links.push( link );
-          if ( link.host ) out += ` [link: ${ link.host }]`;
+          if ( link.host ) add( ` [link: ${ link.host }]` );
         } } );
       }
       const kids = node.children || [];
       for ( let i = kids.length - 1; i >= 0; i-- ) stack.push( { node: kids[ i ], hide: hideNow } );
     }
   }
+  // v13.82.0: past the limits only the words, links and images are left, so what a person would not have seen cannot be told from
+  // the rest. All of it is then judged as hidden as well as read.
+  const out = parts.join( '' );
+  if ( flattened ) hidden.push( out );
   const text = out.split( '\n' ).map( ( l ) => l.trim() ).join( '\n' ).replace( /\n{3,}/g, '\n\n' ).trim();
   return { text, links, images, hidden: hidden.join( '\n' ).slice( 0, 50_000 ) };
 }

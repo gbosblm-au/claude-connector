@@ -2,7 +2,9 @@
 // ---------------------------------------------------------------------------
 // Reading an IMAP mailbox. The mailbox is opened with EXAMINE, so nothing here
 // can mark a message read, move it or delete it: the server refuses a change
-// on a mailbox opened that way, whatever this code asks for.
+// on a mailbox opened that way, whatever this code asks for. Moving held mail
+// to Junk, for a user who asked for it, is imap-move.js, on a connection of its
+// own (v13.83.0).
 //
 // The cursor is { folders: { <path>: { uidvalidity, uidnext } } }. A folder
 // not seen before, or renumbered by its server, starts from the last few days,
@@ -48,20 +50,39 @@ async function readPart( client, uid, part ) {
   return { type: String( part.type ).toLowerCase(), content: Buffer.concat( chunks ).toString( 'utf8' ) };
 }
 
+const isUsable = ( f ) => ! f.flags?.has?.( '\\Noselect' ) && ! f.flags?.has?.( '\\NonExistent' );
+const isInbox = ( f ) => f.path.toUpperCase() === 'INBOX';
+/** The provider's own junk folder: the one the server names for that use, or failing that one with a name mail programs give it. imapflow marks one folder at most. */
+const isJunk = ( f ) => f.specialUse === '\\Junk';
+
+/** v13.83.0: the paths of the inbox and of the junk folder, null where there is none. */
+export function inboxAndJunk( list ) {
+  const path = ( is ) => list.filter( isUsable ).find( is )?.path ?? null;
+  return { inbox: path( isInbox ) ?? 'INBOX', junk: path( isJunk ) };
+}
+
+/**
+ * v13.83.0: whether this server can move one message without touching another,
+ * by what it says itself: MOVE, or UIDPLUS to remove one message by its number.
+ */
+export function canMoveOne( client ) {
+  return client.capabilities.has( 'MOVE' ) || client.capabilities.has( 'UIDPLUS' );
+}
+
 /** The folders to read: the ones the user named, or the inbox and the provider's own junk folder. */
 export function chooseFolders( list, named ) {
-  const usable = list.filter( ( f ) => ! f.flags?.has?.( '\\Noselect' ) && ! f.flags?.has?.( '\\NonExistent' ) );
-  const junk = ( f ) => f.specialUse === '\\Junk';
+  const usable = list.filter( isUsable );
+  const junk = isJunk;
   if ( named.length ) {
     const found = named.map( ( n ) => [ n, usable.find( ( f ) => f.path === n ) || usable.find( ( f ) => f.path.toLowerCase() === n.toLowerCase() ) ] );
     const missing = found.filter( ( [ , f ] ) => ! f ).map( ( [ n ] ) => n );
     return { folders: found.filter( ( [ , f ] ) => f ).map( ( [ , f ] ) => ( { path: f.path, junk: junk( f ) } ) ), missing };
   }
-  return { folders: usable.filter( ( f ) => f.path.toUpperCase() === 'INBOX' || junk( f ) ).map( ( f ) => ( { path: f.path, junk: junk( f ) } ) ), missing: [] };
+  return { folders: usable.filter( ( f ) => isInbox( f ) || junk( f ) ).map( ( f ) => ( { path: f.path, junk: junk( f ) } ) ), missing: [] };
 }
 
 /** LOGOUT where the server still answers, waiting at most three seconds; a connection that is gone is only closed. */
-async function signOut( client ) {
+export async function signOut( client ) {
   if ( client.usable ) {
     let timer;
     const wait = new Promise( ( resolve ) => { timer = setTimeout( resolve, 3000 ); } );
@@ -72,6 +93,22 @@ async function signOut( client ) {
 }
 
 /**
+ * A client for this mailbox, not yet connected. The address is resolved and
+ * checked here; `connect` is a test's own server address, and port, in its place.
+ */
+export async function imapClient( account, secret, connect = null ) {
+  const { address } = connect || await resolveAndValidateHost( account.host ).catch( ( err ) => { throw new MailError( errorCode( err ) ); } );
+  const client = new ImapFlow( {
+    host: address, port: connect?.port ?? account.port, secure: true, servername: account.host, auth: { user: account.username, pass: secret.password },
+    logger: false, disableAutoIdle: true, connectionTimeout: 20_000, greetingTimeout: 15_000, socketTimeout: 60_000,
+    tls: { ...( connect?.tls || {} ), servername: account.host, minVersion: 'TLSv1.2' },
+  } );
+  // A connection that drops between commands emits an error; the command that needs it rejects as well.
+  client.on( 'error', () => {} );
+  return client;
+}
+
+/**
  * Read what is new, calling `onMessage` for each in order, and return the cursor to store.
  *
  * @param {object} account  from the gateway: host, port, username, rules, sync_cursor
@@ -79,26 +116,22 @@ async function signOut( client ) {
  * @param {{ onMessage: (m: object) => Promise<void>, wanted?: (address: string) => boolean, now?: number,
  *           connect?: { address: string, tls?: object }, max?: number }} opts
  *   wanted: the account's allow-list scope; a message it refuses is never downloaded.
- *   connect: a test's own server address. In use the address is resolved and checked here.
- * @returns {Promise<{ cursor: object, read: number, skipped: number, more: boolean }>}
+ *   connect: a test's own server address. In use the address is resolved and checked.
+ * @returns {Promise<{ cursor: object, read: number, skipped: number, more: boolean, junk: { folder: string, can_move: boolean } }>}
+ *   junk: the junk folder found ('' for none), and whether this server can move one message to it (v13.83.0)
  */
 export async function pollImap( account, secret, { onMessage, wanted = null, now = Date.now(), connect = null, max = MAX_PER_POLL, readForMs = READ_FOR_MS } ) {
   const stopAt = Date.now() + readForMs;
-  const { address } = connect || await resolveAndValidateHost( account.host ).catch( ( err ) => { throw new MailError( errorCode( err ) ); } );
-  const client = new ImapFlow( {
-    host: address, port: account.port, secure: true, servername: account.host, auth: { user: account.username, pass: secret.password },
-    logger: false, disableAutoIdle: true, connectionTimeout: 20_000, greetingTimeout: 15_000, socketTimeout: 60_000,
-    tls: { ...( connect?.tls || {} ), servername: account.host, minVersion: 'TLSv1.2' },
-  } );
-  // A connection that drops between commands emits an error; the command that needs it rejects as well.
-  client.on( 'error', () => {} );
+  const client = await imapClient( account, secret, connect );
   const cursor = { folders: { ...( account.sync_cursor?.folders || {} ) } };
   let read = 0;
   let skipped = 0;
   let more = false;
   try {
     await client.connect();
-    const { folders, missing } = chooseFolders( await client.list(), account.rules?.scope?.folders || [] );
+    const list = await client.list();
+    const { folders, missing } = chooseFolders( list, account.rules?.scope?.folders || [] );
+    const { junk } = inboxAndJunk( list );
     if ( ! folders.length || missing.length ) throw new MailError( 'folder_not_found', `Not on the server: ${ missing.join( ', ' ) || 'INBOX' }.` );
     for ( const f of folders ) {
       const box = await client.mailboxOpen( f.path, { readOnly: true } );
@@ -120,7 +153,7 @@ export async function pollImap( account, secret, { onMessage, wanted = null, now
         const m = await client.fetchOne( String( uid ), { uid: true, internalDate: true, bodyStructure: true, headers: [ ...HEADERS ] }, { uid: true } );
         if ( m ) {
           const headers = parseHeaderLines( m.headers );
-          const raw = { id: `${ f.path }:${ validity }:${ uid }`, headers, received: m.internalDate ? new Date( m.internalDate ).toISOString() : null, labels: [ f.path ],
+          const raw = { id: `${ f.path }:${ validity }:${ uid }`, headers, received: m.internalDate ? new Date( m.internalDate ).toISOString() : null, labels: [ f.path, ...( f.junk ? [ '\\Junk' ] : [] ) ],
             providerSpam: f.junk ? `your mail provider put it in ${ f.path }` : null, parts: [], attachments: [], truncated: false };
           const from = normalise( raw ).from.address;
           if ( wanted && ! wanted( from ) ) skipped++;
@@ -149,7 +182,7 @@ export async function pollImap( account, secret, { onMessage, wanted = null, now
       if ( ! known && ! batch.length ) cursor.folders[ f.path ] = { uidvalidity: validity, uidnext: Number( box.uidNext ) || 1 };
       await client.mailboxClose();
     }
-    return { cursor, read, skipped, more };
+    return { cursor, read, skipped, more, junk: { folder: junk ?? '', can_move: junk !== null && canMoveOne( client ) } };
   } catch ( err ) {
     throw err instanceof MailError ? err : new MailError( errorCode( err ) );
   } finally {

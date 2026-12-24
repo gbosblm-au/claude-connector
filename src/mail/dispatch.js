@@ -14,8 +14,8 @@
 // variables, with no switch and no confirmation.
 // ---------------------------------------------------------------------------
 
-import SMTPConnection from 'nodemailer/lib/smtp-connection/index.js';
-import MailComposer from 'nodemailer/lib/mail-composer/index.js';
+import SMTPConnection from 'nodemailer/lib/smtp-connection';
+import MailComposer from 'nodemailer/lib/mail-composer';
 import { log } from '../utils/logger.js';
 import { resolveAndValidateHost } from '../utils/safeFetch.js';
 import { openClient, openCredential } from './credentials.js';

@@ -496,11 +496,17 @@ test( 'a call that names no user is refused, and no tool can say whose mail or w
 /** Source without its comments, so a comment cannot satisfy or break a check. */
 const code = ( path ) => readFileSync( `${ SRC }${ path }`, 'utf8' ).replace( /\/\*[\s\S]*?\*\//g, '' ).replace( /(^|[\s;{])\/\/.*$/gm, '$1' );
 
-test( 'A3: the mail code holds one call that changes a mailbox, between the inbox and Spam, and the only addresses it can call are its own list', () => {
+test( 'A3: the mail code can change a mailbox in one way, between the inbox and Spam or Junk, and the only addresses it can call are its own list', () => {
   const files = readdirSync( `${ SRC }mail` ).map( ( f ) => `mail/${ f }` ).concat( 'tools/mail-tools.js' );
   assert.ok( files.length >= 13 );
   const all = files.map( code ).join( '\n' );
-  assert.doesNotMatch( all, /\.(?:messageDelete|messageMove|messageCopy|messageFlags\w+|setFlagColor|append|mailbox(?:Create|Rename|Delete|Subscribe|Unsubscribe))\s*\(/ );
+  // v13.83.0, asked for by the owner on 2026-12-24: the same over IMAP. One file, one message at a time by its number, and only the poll job starts it.
+  const imapMoves = [ 'client.messageMove( uid, to, { uid: true } )', 'client.messageCopy( uid, to, { uid: true } )', 'client.messageDelete( uid, { uid: true } )' ];
+  for ( const c of imapMoves ) assert.deepEqual( files.filter( ( f ) => code( f ).includes( c ) ), [ 'mail/imap-move.js' ], c );
+  assert.doesNotMatch( imapMoves.reduce( ( t, c ) => t.replace( c, '' ), all ), /\.(?:messageDelete|messageMove|messageCopy|messageFlags\w+|setFlagColor|append|mailbox(?:Create|Rename|Delete|Subscribe|Unsubscribe))\s*\(/ );
+  assert.doesNotMatch( all, /\bclient\.(?:exec|run)\s*\(/, 'no command is written by hand' );
+  assert.deepEqual( files.filter( ( f ) => /\bmoveImap\b/.test( code( f ) ) ), [ 'mail/imap-move.js', 'mail/poller.js' ] );
+  assert.deepEqual( files.filter( ( f ) => /mailboxOpen\(/.test( code( f ).replace( /mailboxOpen\([^)]*readOnly: true/g, '' ) ) ), [ 'mail/imap-move.js' ], 'the reader opens nothing for writing' );
   // v13.78.0: Microsoft is asked for a list of attachments, by name, type and size and nothing else.
   const listed = "/attachments?$select=name,contentType,size`";
   assert.equal( all.split( listed ).length, 2 );

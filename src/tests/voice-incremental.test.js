@@ -298,7 +298,16 @@ async function ndjson(res) {
   return body.split('\n').filter((l) => l.trim()).map((l) => JSON.parse(l));
 }
 
-test('the route answers a no-new-phrases call with an end line, not a 422', async () => {
+/**
+ * v13.82.0: these replace the synthesiser, which Node allows only with
+ * --experimental-test-module-mocks (`npm run test:incremental`). Without it they
+ * used to fail one by one on "mock.module is not a function"; they now say why
+ * they did not run.
+ */
+const routeTest = typeof mock.module === 'function' ? test
+  : (name, fn) => test(name, { skip: 'needs --experimental-test-module-mocks: npm run test:incremental' }, fn);
+
+routeTest('the route answers a no-new-phrases call with an end line, not a 422', async () => {
   const app = await boot();
   /* The server is a singleton shared by every test here; it is closed by the
      process exiting, not per test. */
@@ -318,7 +327,7 @@ test('the route answers a no-new-phrases call with an end line, not a 422', asyn
   assert.equal(lines[0].offset, 0, 'the cursor must not move when nothing was spoken');
 });
 
-test('the route emits phrase lines then an end line carrying the new cursor', async () => {
+routeTest('the route emits phrase lines then an end line carrying the new cursor', async () => {
   const app = await boot();
   /* The server is a singleton shared by every test here; it is closed by the
      process exiting, not per test. */
@@ -356,7 +365,7 @@ test('the route emits phrase lines then an end line carrying the new cursor', as
   }
 });
 
-test('sequence continues across calls, so a resumed reply does not restart at zero', async () => {
+routeTest('sequence continues across calls, so a resumed reply does not restart at zero', async () => {
   const app = await boot();
   /* The server is a singleton shared by every test here; it is closed by the
      process exiting, not per test. */
@@ -382,7 +391,7 @@ test('sequence continues across calls, so a resumed reply does not restart at ze
     'the second call continues the sequence rather than restarting it');
 });
 
-test('finalPosition is false mid-reply and true on the flush', async () => {
+routeTest('finalPosition is false mid-reply and true on the flush', async () => {
   const app = await boot();
   /* The server is a singleton shared by every test here; it is closed by the
      process exiting, not per test. */
@@ -402,7 +411,7 @@ test('finalPosition is false mid-reply and true on the flush', async () => {
     'the flush batch is the one that actually ends the reply');
 });
 
-test('an out-of-range offset is clamped rather than refused', async () => {
+routeTest('an out-of-range offset is clamped rather than refused', async () => {
   const app = await boot();
   /* The server is a singleton shared by every test here; it is closed by the
      process exiting, not per test. */
@@ -424,7 +433,7 @@ test('an out-of-range offset is clamped rather than refused', async () => {
 // point: a long reply could not be spoken at all. This test pinned it, so it is
 // rewritten to the new contract rather than deleted: a reply past the OLD limit
 // is accepted, and only text past the named anti-abuse ceiling is refused.
-test('a reply over the old 5,000-character limit is no longer refused', async () => {
+routeTest('a reply over the old 5,000-character limit is no longer refused', async () => {
   const app = await boot();
   /* The server is a singleton shared by every test here; it is closed by the
      process exiting, not per test. */
@@ -440,7 +449,7 @@ test('a reply over the old 5,000-character limit is no longer refused', async ()
   assert.equal(lines[lines.length - 1].type, 'end');
 });
 
-test('text over the anti-abuse ceiling is refused with a NAMED 413 before any synthesis', async () => {
+routeTest('text over the anti-abuse ceiling is refused with a NAMED 413 before any synthesis', async () => {
   const app = await boot();
   /* The server is a singleton shared by every test here; it is closed by the
      process exiting, not per test. */
@@ -457,7 +466,7 @@ test('text over the anti-abuse ceiling is refused with a NAMED 413 before any sy
   assert.match(body.message, /the limit is 100000/u, 'the ceiling is named, never silent');
 });
 
-test('an invalid speed is a 422 with a message the UI can render', async () => {
+routeTest('an invalid speed is a 422 with a message the UI can render', async () => {
   const app = await boot();
   /* The server is a singleton shared by every test here; it is closed by the
      process exiting, not per test. */
@@ -478,7 +487,7 @@ test('an invalid speed is a 422 with a message the UI can render', async () => {
 // Section 3.5.1 (Option A) — the capability the chain advertises
 // ===========================================================================
 
-test('the health route advertises the incremental capability', async () => {
+routeTest('the health route advertises the incremental capability', async () => {
   const app = await boot();
 
   const res = await fetch(`${app.base}/voice/health`, { headers: HEADERS });
@@ -494,7 +503,7 @@ test('the health route advertises the incremental capability', async () => {
   assert.equal(typeof body.incremental_available, 'boolean');
 });
 
-test('the capability is false when the prosody layer is off', async () => {
+routeTest('the capability is false when the prosody layer is off', async () => {
   const app = await boot();
 
   // Per-phrase audio IS the prosody layer, so with it off the route answers

@@ -347,6 +347,13 @@ COPY package.json ./
 RUN mkdir -p /app/data /data \
     && chown -R mcp:mcp /app /data
 
+# v13.82.0: node may be run by everyone and read by root only. The kernel then
+# treats this service as one whose memory and settings are not to be shown, so a
+# script it starts (same user) cannot read its keys out of
+# /proc/<its parent>/environ. Scripts have had an environment of their own since
+# 12.28.0; this closes the way around it.
+RUN chmod 0711 "$(readlink -f "$(command -v node)")"
+
 USER mcp
 
 EXPOSE 3000

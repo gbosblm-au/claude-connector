@@ -1,0 +1,64 @@
+{
+ "version": "13.83.0",
+ "previous": "13.82.0",
+ "request": "Brian, Thu 2026-12-24 20:45, with two screenshots: 'Mail settings for gmail have an option to move scam and spam emails to gmail's spam folder. IMAP has no similar feature. Can you add the feature to also move spam and scam emails from IMAP to Junk folder?'",
+ "scope": "A user can have scam and spam in a mailbox read over IMAP moved to its Junk folder, under the limits the same option has for Gmail.",
+ "companion_release": "Gateway 2.466.0 before it, ts-client-gateway 5.316.0 after it",
+ "deploy": "No new variable and no new package",
+ "acceptance_criteria": [
+  "One message at a time is moved, by its number, after its folder, number and Message-ID are checked",
+  "Reading still opens every folder with EXAMINE",
+  "Nothing but the original of a confirmed copy is ever removed",
+  "The whole suite passes"
+ ],
+ "dormant_activation": "Nothing is switched on: a move is made only when the gateway asks, which it does only for a user who turned the option on.",
+ "verification": {
+  "baseline": "13.82.0: 125 files, 2046 tests, 2029 pass, 0 fail, 17 skipped (each *.test.js by node --test, Node 22)",
+  "after": {
+   "files": 126,
+   "tests": 2056,
+   "pass": 2039,
+   "fail": 0,
+   "skipped": 17
+  },
+  "executed_delta": "+10: wo-2026-12-24-06-imap-junk 10. Every other file ran the same count.",
+  "net_new_failures": "None.",
+  "node_20": "The IMAP, mail and Gmail-move test files on Node 20.20.2: 40 of 40 pass.",
+  "mutations": {
+   "scripts/verify-wo-2026-12-24-06-mutations.mjs": "25 of 25 red",
+   "scripts/verify-wo-2026-12-24-04-mutations.mjs": "12 of 12 red",
+   "scripts/verify-wo-2026-12-24-02-mutations.mjs": "39 of 39 red",
+   "scripts/verify-wo-2026-12-23-01-mutations.mjs": "45 of 45 red"
+  },
+  "real_mail_server": "Dovecot 2.3.21 on this machine, with the real gateway routes, a database built from the migrations and the real poll job: with MOVE, with UIDPLUS only, with neither, with the folder layout cPanel uses (INBOX. in front, no special-use marks), and with a Junk folder named by the server and spelt with accents. In each that can move: scam goes to Junk in the same read and keeps its read mark, it is not read again as new, Release brings it back, one dragged out by hand stays out for three more reads, and a message marked as deleted is still there."
+ },
+ "not_verified": [
+  "The deployed service, and any mail server other than Dovecot and the tests' own"
+ ],
+ "queued": [
+  "domutils, until cheerio has a release that takes version 4"
+ ],
+ "changed_files": {
+  "modified": [
+   "package-lock.json",
+   "package.json",
+   "scripts/verify-wo-2026-12-24-02-mutations.mjs",
+   "scripts/verify-wo-2026-12-24-04-mutations.mjs",
+   "src/mail/imap.js",
+   "src/mail/poller.js",
+   "src/tests/fixtures/fake-mail-servers.js",
+   "src/tests/wo-2026-12-23-01-mail.test.js",
+   "src/utils/unattendedPaths.js"
+  ],
+  "added": [
+   "CHANGELOG-v13.83.0.md",
+   "DELIVERY-v13.83.0.json",
+   "scripts/verify-wo-2026-12-24-06-mutations.mjs",
+   "src/mail/imap-move.js",
+   "src/tests/wo-2026-12-24-06-imap-junk.test.js"
+  ],
+  "removed": [
+   "scripts/__pycache__/book_extract.cpython-313.pyc"
+  ]
+ }
+}

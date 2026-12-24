@@ -1,0 +1,104 @@
+{
+ "version": "13.82.0",
+ "previous": "13.81.0",
+ "request": "Brian, Thu 2026-12-24 18:18: 'Yes please fix the connector fault and also check for any pre-existing functional or security faults that need to be resolved'. The fault itself went out as connector 13.81.0; this is the second half",
+ "scope": "What this service reads, stores, opens or shows for somebody it does not know, or for an assistant that has been misled; the packages npm audit names; the older failing tests.",
+ "companion_release": "Gateway 2.465.0 and ts-client-gateway 5.315.0. Deploy this last",
+ "deploy": "npm ci, as the Dockerfile does. POST /webhook is off while WEBHOOK_SECRET is not set. Node 20.19 or newer",
+ "acceptance_criteria": [
+  "A stranger can store, list, stop or fill nothing",
+  "A page or an email of the largest size allowed is read in seconds however it is built",
+  "No tool or script opens the service's own settings",
+  "npm audit names nothing that has a usable fix",
+  "The whole suite passes, on Node 20 and Node 22"
+ ],
+ "dormant_activation": "Nothing is switched on. The sweep of unused MCP sessions is new, and closes nothing that is in use.",
+ "verification": {
+  "baseline": "Connector 13.81.0: 122 files, 2013 tests, 1975 pass, 21 fail, 17 skipped (node --test per file, two at a time).",
+  "after": {
+   "files": 125,
+   "tests": 2046,
+   "pass": 2029,
+   "fail": 0,
+   "skipped": 17
+  },
+  "after_note": "The same on Node 22.23 and on Node 20.20, each with its own npm ci. voice-incremental is run with --experimental-test-module-mocks, as npm run test:incremental does; without it ten of its tests are skipped by name.",
+  "executed_delta": "+33: request-safety 15, hostile-pages 11, file-reach 5, module-files 1, dependency-advisories 1. Every other file ran the same count.",
+  "net_new_failures": "None, and none carried.",
+  "mutations": {
+   "scripts/verify-release-13-82-0-mutations.mjs": "35 of 35 red",
+   "scripts/verify-wo-2026-12-23-01-mutations.mjs": "45 of 45 red",
+   "scripts/verify-wo-2026-12-24-04-mutations.mjs": "12 of 12 red",
+   "scripts/verify-wo-2026-12-23-02-mutations.mjs": "11 of 11 red",
+   "scripts/verify-module-files-mutations.mjs": "74 of 75 red; the other looks for a line that 13.81.0 does not have either"
+  },
+  "packages": "Old and new given the same inputs: 18 CSV files, 35 address headers, 4 messages (byte for byte the same), 343 HTML documents through the mail reader, 163 pages through the page reader and lead research, and 535 calls of the memory schemas.",
+  "both_services": "Gateway 2.465.0 and connector 13.82.0 were started against each other on a new database, with a stand-in for the model. The client's own upload functions, lifted from src/js/05-attachments.js, stored a small and a 6 MB file with a pass from the gateway and were refused without one; the browser's preflight allows the header; a chat turn of 3 MB was streamed back in pieces and the same turn signed out was refused 401; a tool call from the gateway's side answered; connections dropped during the handshake left both running; no credential was in either log."
+ },
+ "not_verified": [
+  "The deployed service: nothing was sent to it",
+  "The image itself was not built here; that a node which can be run and not read keeps its settings from its own scripts was tried on this machine's kernel"
+ ],
+ "queued": [
+  "domutils, until cheerio has a release that takes version 4",
+  "railway.toml names Nixpacks while the repository has a Dockerfile. Built with Nixpacks the Dockerfile's step that makes node unreadable is not run, and only the script guard keeps the settings from scripts"
+ ],
+ "changed_files": {
+  "modified": [
+   "Dockerfile",
+   "package-lock.json",
+   "package.json",
+   "src/guards/proc_guard_boot.py",
+   "src/mail/dispatch.js",
+   "src/mail/htmlText.js",
+   "src/mail/message.js",
+   "src/middleware/mcpAuth.js",
+   "src/routes/volume-snapshot.js",
+   "src/server-http.js",
+   "src/tests/books-cutover.test.js",
+   "src/tests/bundle-upload-http.test.js",
+   "src/tests/dependency-advisories.test.js",
+   "src/tests/module-files.test.js",
+   "src/tests/module-intake.test.js",
+   "src/tests/route-inventory.test.js",
+   "src/tests/store-write-discipline.test.js",
+   "src/tests/voice-incremental.test.js",
+   "src/tools-stats/dataManagement.js",
+   "src/tools/bundle-tools.js",
+   "src/tools/leadSearch.js",
+   "src/tools/module-file-tools.js",
+   "src/tools/module-files.js",
+   "src/tools/skill-content.js",
+   "src/tools/ti-relational-principles-client.js",
+   "src/tools/webFetch.js",
+   "src/tools/webhook.js",
+   "src/tools/wordpressMedia.js",
+   "src/utils/tracking.js",
+   "src/utils/unattendedPaths.js",
+   "src/voice/requirements-voice.txt",
+   "src/voice/voice-stream-server.js",
+   "src/voice/voice_stt_worker.py",
+   "tests/manifest-fragments.test.js"
+  ],
+  "added": [
+   "CHANGELOG-v13.82.0.md",
+   "DELIVERY-v13.82.0.json",
+   "scripts/__pycache__/book_extract.cpython-313.pyc",
+   "scripts/verify-release-13-82-0-mutations.mjs",
+   "src/middleware/bodyGate.js",
+   "src/tests/file-reach.test.js",
+   "src/tests/hostile-pages.test.js",
+   "src/tests/request-safety.test.js",
+   "src/utils/boundedHtml.js",
+   "src/utils/mcpSessions.js",
+   "src/utils/openableFile.js",
+   "src/utils/uploadGrant.js"
+  ],
+  "removed": [
+   "src/voice/piper-worker-supervisor.js",
+   "src/voice/piper_worker.py",
+   "src/voice/requirements-piper.txt",
+   "src/voice/voice-allowlist.js"
+  ]
+ }
+}

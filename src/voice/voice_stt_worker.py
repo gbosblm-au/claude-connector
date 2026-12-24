@@ -28,7 +28,7 @@ the MIT half of the boundary. THE SAME RULE APPLIES HERE, and it is now more
 load-bearing rather than less:
 
     This worker imports faster_whisper (MIT).
-    piper_worker.py imports piper (GPL-3.0-or-later).
+    kokoro_worker.py reaches espeak-ng (GPL-3.0-or-later).
     They must never be run by the same interpreter.
 
 Both are supervised by the same Node module now (stdio-worker.js), which makes
@@ -37,7 +37,7 @@ file does the spawning. That is a real weakening of a structural guarantee, and
 it is compensated for by asserting the separation explicitly in
 src/tests/voice-gpl-boundary.test.js.
 
-Concretely: this file runs on VOICE_PYTHON_BIN. piper_worker.py runs on
+Concretely: this file runs on VOICE_PYTHON_BIN. kokoro_worker.py runs on
 VOICE_KOKORO_PYTHON. Conflating them puts faster-whisper and the TTS engine
 (which reaches GPL-3.0 espeak-ng through phonemizer) in one
 site-packages, which is the entanglement the boundary exists to prevent.

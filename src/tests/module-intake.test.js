@@ -145,13 +145,6 @@ describe( 'H-11 module intake gate', () => {
       manifest_entry: { depends_on: [ 'no-such-module' ] },
       detail: /depends_on does not resolve: no-such-module/,
     },
-    {
-      check: 'independence_gate',
-      file: 'meta/shadow.md',
-      content: '# Shadow\nBody.\n',
-      manifest_entry: { id: 'base-skill' },
-      detail: /already registered at modules\/meta\/base-skill\.md/,
-    },
   ];
 
   for ( const c of REFUSALS ) {
@@ -170,6 +163,18 @@ describe( 'H-11 module intake gate', () => {
       assert.deepEqual( rec.failed, [ c.check ] );
     } );
   }
+
+  // The write guard asks this first (WO-2026-11-21-01 R2), so it never reaches the intake; the intake would say no as well.
+  test( 'another module\'s id is refused by name, and nothing is written', async () => {
+    const before = fragmentText();
+    const r = body( await SC.handleModuleWrite( { file: 'meta/shadow.md', content: '# Shadow\nBody.\n', change_note: 'probe', manifest_entry: { id: 'base-skill' } } ) );
+    assert.deepEqual( [ r.blocked, r.written, r.code ], [ true, false, 'duplicate_id_path' ], JSON.stringify( r ) );
+    assert.equal( existsSync( join( AVA, 'modules', 'meta/shadow.md' ) ), false );
+    assert.equal( fragmentText(), before );
+    const judged = I.runIntake( { cleanPath: 'meta/shadow.md', content: '# Shadow\nBody.\n', entry: MF.deriveModuleEntry( 'meta/shadow.md', '# Shadow\nBody.\n', { id: 'base-skill' } ),
+      manifest: { modules: [ { id: 'base-skill', path: 'modules/meta/base-skill.md' } ] }, isNew: true, actor: 'test' } );
+    assert.deepEqual( judged.failed, [ 'independence_gate' ] );
+  } );
 
   test( 'advisory lint: incident-log shape, references sprawl and an oversized body warn and never refuse', async () => {
     const dated = Array.from( { length: 6 }, ( _, i ) => `- 2026-0${ ( i % 9 ) + 1 }-1${ i } something happened` ).join( '\n' );

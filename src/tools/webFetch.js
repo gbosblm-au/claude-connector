@@ -19,7 +19,7 @@
 import { CONNECTOR_USER_AGENT } from "../config.js";
 import { log } from "../utils/logger.js";
 import { truncate } from "../utils/helpers.js";
-import * as cheerio from "cheerio";
+import { loadHtml, textInOnePass, textReader } from "../utils/boundedHtml.js";
 import { safeFetch } from "../utils/safeFetch.js";
 import { forwardFetchedPage } from "./webSourceForward.js";
 
@@ -104,11 +104,11 @@ function normalizeWs(str) {
     .trim();
 }
 
-function extractLinks($, baseUrl, maxLinks = 30) {
+function extractLinks($, baseUrl, textOf, maxLinks = 30) {
   const links = [];
   $("a[href]").each((_, el) => {
     const href = $(el).attr("href") || "";
-    const text = normalizeWs($(el).text()).slice(0, 80);
+    const text = normalizeWs(textOf($(el))).slice(0, 80);
     try {
       const abs = new URL(href, baseUrl).toString();
       if (abs.startsWith("http") && !abs.startsWith("mailto") && text.length >= 2) {
@@ -122,11 +122,11 @@ function extractLinks($, baseUrl, maxLinks = 30) {
   return links.slice(0, maxLinks);
 }
 
-function extractHeadings($) {
+function extractHeadings($, textOf) {
   const headings = [];
   $("h1, h2, h3, h4").each((_, el) => {
     const tag = el.name;
-    const text = normalizeWs($(el).text());
+    const text = normalizeWs(textOf($(el)));
     if (text) headings.push({ tag, text });
   });
   return headings;
@@ -221,26 +221,20 @@ export function blockedHint(statusCode, headers, bodyExcerpt) {
   return statusCode >= 400 && CHALLENGE_BODY.test(String(bodyExcerpt || ""));
 }
 
+const BLOCKS = new Set(["p", "div", "section", "article", "li", "h1", "h2", "h3", "h4", "h5", "h6", "blockquote"]);
+
 function extractMainText($) {
-  // Remove non-content elements
-  $(
+  // Non-content elements are left out
+  const skip = new Set($(
     "script, style, noscript, nav, footer, header, aside, " +
       ".nav, .navigation, .menu, .sidebar, .footer, .header, " +
       ".cookie-notice, .cookie-banner, .ad, .advertisement, " +
       "[role='navigation'], [role='banner'], [role='complementary']"
-  ).remove();
+  ).toArray());
 
-  // Replace block elements with newlines to preserve paragraph structure
-  $("br").replaceWith("\n");
-  $("p, div, section, article, li, h1, h2, h3, h4, h5, h6, blockquote").each(
-    (_, el) => {
-      const node = $(el);
-      node.prepend("\n");
-      node.append("\n");
-    }
-  );
-
-  return normalizeWs($("body").text() || $("*").text());
+  // Block elements begin and end a line, to preserve paragraph structure
+  const read = (roots) => textInOnePass(roots, { skip, blocks: BLOCKS });
+  return normalizeWs(read($("body").toArray()) || read($.root().toArray()));
 }
 
 // ---------------------------------------------------------------------------
@@ -411,7 +405,9 @@ export async function handleWebFetchPage(args, deps = {}) {
   }
 
   const html = await resp.text();
-  const $ = cheerio.load(html, { decodeEntities: true });
+  // v13.82.0: bounded, so no page can hold this service up (utils/boundedHtml.js).
+  const { $, flattened } = loadHtml(html, { decodeEntities: true });
+  const textOf = textReader(html.length);
 
   // Extract metadata
   const pageTitle = normalizeWs($("title").first().text()) ||
@@ -425,8 +421,8 @@ export async function handleWebFetchPage(args, deps = {}) {
     $("meta[property='og:url']").attr("content") ||
     finalUrl;
 
-  const headings = includeHeadings ? extractHeadings($) : [];
-  const links = includeLinks ? extractLinks($, finalUrl) : [];
+  const headings = includeHeadings ? extractHeadings($, textOf) : [];
+  const links = includeLinks ? extractLinks($, finalUrl, textOf) : [];
   // v13.37.0 (R2): read BEFORE extractMainText, which removes every script.
   const structured = includeStructured ? extractStructuredData($) : null;
 
@@ -493,7 +489,10 @@ export async function handleWebFetchPage(args, deps = {}) {
         "cut mid-body, so the HTML parsed here is a fragment and the text below " +
         "is a prefix of the page, not the whole of it. Do not treat absence of " +
         "content as evidence the page does not contain it."
-      : undefined,
+      : flattened
+        ? "This page's markup is nested too deeply to be read as a page. Its words and links are here; headings " +
+          "are not told apart, and text a visitor would not see may be among them."
+        : undefined,
     max_chars: maxChars,
     links: includeLinks ? links : undefined,
     // v13.37.0 (K): always present, so a consumer need not infer success.

@@ -14,8 +14,8 @@
 # voice_stt.py imports from, which is the beginning of exactly the entanglement
 # the boundary exists to prevent.
 #
-# Piper is installed separately, into its own directory, and invoked as its own
-# OS process. See requirements-piper.txt.
+# The speech engine is installed separately, into its own directory, and run as
+# its own OS process. See requirements-kokoro.txt.
 #
 # Install:  pip3 install --break-system-packages -r src/voice/requirements-voice.txt
 # (matching the Dockerfile's existing convention for Debian Bookworm)

@@ -1,4 +1,4 @@
-import * as cheerio from "cheerio";
+import { cutAndBreak, loadHtml, textInOnePass, textReader } from "../utils/boundedHtml.js";
 
 import { config } from "../config.js";
 import { CONNECTOR_USER_AGENT } from "../config.js";
@@ -175,7 +175,9 @@ const SOCIAL_HOST_HINTS = [
   "tiktok.com",
 ];
 
-const EMAIL_REGEX = /(?:mailto:)?([a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[A-Za-z]{2,})/gi;
+// v13.82.0: the lengths are the longest there can be (64 before the @, 253 after). With none, a page that is one long run of
+// letters took time that grew with the square of its length.
+const EMAIL_REGEX = /(?:mailto:)?(?<![a-zA-Z0-9._%+-])([a-zA-Z0-9._%+-]{1,64}@[a-zA-Z0-9.-]{1,253}\.[A-Za-z]{2,})/gi;
 const PHONE_REGEX = /(?:\+?\d[\d().\-\s]{6,}\d)(?:\s?(?:x|ext\.?|extension)\s?\d{1,6})?/gi;
 const NAME_REGEX = /\b([A-Z][a-z]+(?:\s+[A-Z][a-z]+){1,3})\b/g;
 const TITLE_SPLIT_REGEX = /\s+[|\-]\s+/g;
@@ -1007,20 +1009,26 @@ async function fetchWithTimeout(url, timeoutMs) {
   });
 }
 
-function extractPageSignals(pageUrl, html) {
-  const $ = cheerio.load(html, { decodeEntities: true });
-  $("script:not([type='application/ld+json']), style, noscript").remove();
-  $("br").replaceWith("\n");
+const PAGE_BLOCKS = new Set(["address", "article", "aside", "blockquote", "dd", "div", "dl", "dt", "footer", "form", "h1", "h2", "h3", "h4", "h5", "h6", "header", "li", "main", "nav", "ol", "p", "section", "table", "td", "th", "tr", "ul"]);
+
+export function extractPageSignals(pageUrl, html) {
+  // v13.82.0: bounded, so no page can hold this service up (utils/boundedHtml.js).
+  const { $ } = loadHtml(html, { decodeEntities: true });
+  const textOf = textReader(html.length);
+  cutAndBreak($, "script:not([type='application/ld+json']), style, noscript");
 
   const title = normalizeWhitespace($("title").first().text());
   const metaDescription = normalizeWhitespace($("meta[name='description']").attr("content") || "");
-  const bodyText = normalizeWhitespace($("body").text());
+  // v13.82.0: where one block ends and the next begins is marked. Read end to end, a phone number took in the street number of
+  // the next paragraph.
+  const marked = textInOnePass($("body").toArray(), { skip: new Set(), blocks: PAGE_BLOCKS, edge: " \u0001 " });
+  const bodyText = normalizeWhitespace(marked.replaceAll("\u0001", " "));
 
   const emails = new Set([
     ...extractEmails(bodyText),
     ...extractEmails($.html()),
   ]);
-  const phones = new Set(extractPhones(bodyText));
+  const phones = new Set(extractPhones(marked));
   const contacts = [];
 
   $("a[href^='mailto:']").each((_index, element) => {
@@ -1028,7 +1036,7 @@ function extractPageSignals(pageUrl, html) {
     const email = href.replace(/^mailto:/i, "").split("?")[0].trim().toLowerCase();
     if (email) emails.add(email);
 
-    const block = normalizeWhitespace($(element).closest("li, article, section, div, p").text());
+    const block = normalizeWhitespace(textOf($(element).closest("li, article, section, div, p")));
     const candidateContact = parseContactBlock(block, pageUrl, { email });
     if (candidateContact) addContact(contacts, candidateContact);
   });
@@ -1038,7 +1046,7 @@ function extractPageSignals(pageUrl, html) {
     const phone = normalizePhone(href.replace(/^tel:/i, ""));
     if (phone) phones.add(phone);
 
-    const block = normalizeWhitespace($(element).closest("li, article, section, div, p").text());
+    const block = normalizeWhitespace(textOf($(element).closest("li, article, section, div, p")));
     const candidateContact = parseContactBlock(block, pageUrl, { phone });
     if (candidateContact) addContact(contacts, candidateContact);
   });
@@ -1048,12 +1056,12 @@ function extractPageSignals(pageUrl, html) {
   for (const phone of structuredData.phones) phones.add(phone);
   for (const contact of structuredData.contacts) addContact(contacts, contact);
 
-  const textContacts = extractContactsFromDom($, pageUrl);
+  const textContacts = extractContactsFromDom($, pageUrl, textOf);
   for (const contact of textContacts) addContact(contacts, contact);
 
-  const relevantLinks = collectRelevantLinks($, pageUrl);
+  const relevantLinks = collectRelevantLinks($, pageUrl, textOf);
   const organizationName = structuredData.organizationName || detectOrganizationName(title, bodyText);
-  const address = structuredData.address || extractAddress(bodyText);
+  const address = structuredData.address || extractAddress(marked);
 
   return {
     pageUrl,
@@ -1181,11 +1189,11 @@ function parseAddressNode(value) {
   return "";
 }
 
-function collectRelevantLinks($, pageUrl) {
+function collectRelevantLinks($, pageUrl, textOf) {
   const urls = new Set();
   $("a[href]").each((_index, element) => {
     const href = $(element).attr("href") || "";
-    const text = normalizeComparableText($(element).text());
+    const text = normalizeComparableText(textOf($(element)));
     const hrefText = normalizeComparableText(href);
     const combined = `${text} ${hrefText}`;
     if (!CONTACT_LINK_HINTS.some((hint) => combined.includes(hint))) return;
@@ -1202,15 +1210,18 @@ function collectRelevantLinks($, pageUrl) {
   return Array.from(urls).slice(0, 12);
 }
 
-function extractContactsFromDom($, pageUrl) {
+/** Any of the roles. One pattern, made once: this is asked of every short element of a page. */
+const ANY_ROLE = new RegExp(`\\b(?:${ROLE_KEYWORDS.map(escapeRegex).join("|")})\\b`, "i");
+
+function extractContactsFromDom($, pageUrl, textOf) {
   const contacts = [];
   const selectors = ["li", "article", "section", "div", "p"];
 
   for (const selector of selectors) {
     $(selector).each((_index, element) => {
-      const text = normalizeWhitespace($(element).text());
+      const text = normalizeWhitespace(textOf($(element)));
       if (text.length < 20 || text.length > 400) return;
-      const hasRole = ROLE_KEYWORDS.some((keyword) => new RegExp(`\\b${escapeRegex(keyword)}\\b`, "i").test(text));
+      const hasRole = ANY_ROLE.test(text);
       const hasEmailOrPhone = extractEmails(text).length > 0 || extractPhones(text).length > 0;
       if (!hasRole && !hasEmailOrPhone) return;
 
@@ -1255,7 +1266,7 @@ function detectOrganizationName(title, bodyText) {
 }
 
 function extractAddress(text) {
-  const match = String(text || "").match(/\b\d{1,6}\s+[A-Za-z0-9.'\-\s]+,\s*[A-Za-z.'\-\s]+,\s*[A-Z]{2,3}\s+\d{3,6}\b/);
+  const match = String(text || "").match(/\b\d{1,6}\s+[A-Za-z0-9.'\-\s]{1,120},\s*[A-Za-z.'\-\s]{1,80},\s*[A-Z]{2,3}\s+\d{3,6}\b/);
   return match ? normalizeWhitespace(match[0]) : "";
 }
 
@@ -1311,23 +1322,52 @@ async function discoverRelevantSitemapUrls(baseUrl) {
   return Array.from(urls).slice(0, 6);
 }
 
+const XML_ENTITIES = { amp: "&", lt: "<", gt: ">", quot: '"', apos: "'" };
+
+/**
+ * The <loc> of every <url> and <sitemap> of a sitemap, in one pass over it. An
+ * XML parser would build a tree of whatever nesting a site cared to send, and
+ * this needs two element names.
+ */
+export function sitemapLocations(xml) {
+  const found = [];
+  const text = String(xml || "").replace(/<!--[\s\S]*?(?:-->|$)/g, "");
+  const tags = /<(\/?)([a-zA-Z][\w:.-]*)(?=[\s/>])[^<>]*>/g;
+  const parents = [];
+  for (let m; (m = tags.exec(text)); ) {
+    const [whole, closing, name] = m;
+    if (whole.endsWith("/>")) continue;
+    if (closing) { if (parents.length && parents[parents.length - 1] === name) parents.pop(); continue; }
+    if (name !== "loc") { if (parents.length < 50) parents.push(name); else break; continue; }
+    const end = text.indexOf("</loc", tags.lastIndex);
+    if (end < 0) break;
+    const of = parents[parents.length - 1];
+    // An address is 2,048 characters at most. Anything far longer is not one.
+    if ((of === "url" || of === "sitemap") && end - tags.lastIndex < 8192) {
+      const inside = text.slice(tags.lastIndex, end).replace(/<!\[CDATA\[([\s\S]*?)\]\]>|&(?:(amp|lt|gt|quot|apos)|#(\d{1,7})|#x([0-9a-f]{1,6}));/gi, (all, cdata, named, dec, hex) => {
+        if (cdata !== undefined) return cdata;
+        if (named) return XML_ENTITIES[named.toLowerCase()];
+        const code = dec ? Number(dec) : parseInt(hex, 16);
+        return code > 0 && code <= 0x10ffff ? String.fromCodePoint(code) : all;
+      });
+      found.push({ of, value: normalizeWhitespace(inside) });
+    }
+    tags.lastIndex = end;
+  }
+  return found;
+}
+
 function parseRelevantUrlsFromSitemapXml(xml) {
-  const $ = cheerio.load(xml, { xmlMode: true });
   const pageUrls = [];
   const sitemapUrls = [];
 
-  $("url > loc").each((_index, element) => {
-    const value = normalizeWhitespace($(element).text());
+  for (const { of, value } of sitemapLocations(xml)) {
+    if (of === "sitemap") { sitemapUrls.push(value); continue; }
     const normalized = normalizeComparableText(value);
     if (CONTACT_LINK_HINTS.some((hint) => normalized.includes(hint))) {
       pageUrls.push(value);
     }
-  });
-
-  $("sitemap > loc").each((_index, element) => {
-    const value = normalizeWhitespace($(element).text());
-    sitemapUrls.push(value);
-  });
+  }
 
   return {
     pageUrls,

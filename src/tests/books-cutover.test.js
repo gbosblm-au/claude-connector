@@ -243,7 +243,8 @@ test('with the gateway unconfigured both tools refuse by name', () => {
 // ── the removed inbound path (structural, comment-free) ────────────────────
 
 function codeOf(src) {
-  return src.replace(/\/\*[\s\S]*?\*\//g, '').split('\n').map((l) => l.replace(/\/\/.*$/, '')).join('\n');
+  // Either line ending: a \r before the end of a line hides the comment from the pattern below.
+  return src.replace(/\/\*[\s\S]*?\*\//g, '').split(/\r?\n/).map((l) => l.replace(/\/\/.*$/, '')).join('\n');
 }
 
 test('no inbound route or handler can overwrite the reading record', () => {
