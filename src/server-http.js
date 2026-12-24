@@ -473,6 +473,10 @@ import {
   mailReviewWriteToolDefinition, handleMailReviewWrite,
   mailHealthToolDefinition, handleMailHealth,
 } from "./tools/mail-tools.js";
+// v13.80.0 (WORK-ORDER-2026-12-23-02): the trading desk. The gateway holds its credentials, its limits and its risk engine.
+import {
+  tradingToolDefinitions, handleTradingStatus, handleTradingResearch, handleTradingOrder, handleTradingRule, handleTradingKill, handleTradingReport,
+} from "./tools/trading-tools.js";
 import { migrateLegacyCredentials, checkStorageLocation } from "./utils/credentialStore.js";
 
 import { getCurrentDateTime } from "./utils/helpers.js";
@@ -967,6 +971,9 @@ const TOOLS = [
   mailReviewWriteToolDefinition,
   mailHealthToolDefinition,
 
+  // ---------- Trading desk (v13.80.0): for its owner; the gateway refuses anyone else ----------
+  ...tradingToolDefinitions,
+
   // ---------- WordPress get content ----------
   wpGetContentToolDefinition,
   wpHealthToolDefinition,
@@ -1372,6 +1379,14 @@ async function dispatchToolCallCore(name, args, context = null) {
         case "mail_list_pending":            return await handleMailListPending(args);
         case "mail_review_write":            return await handleMailReviewWrite(args);
         case "mail_health":                  return await handleMailHealth(args);
+
+        // ---------- Trading desk (v13.80.0) ----------
+        case "trading_status":               return await handleTradingStatus(args);
+        case "trading_research":             return await handleTradingResearch(args);
+        case "trading_order":                return await handleTradingOrder(args);
+        case "trading_rule":                 return await handleTradingRule(args);
+        case "trading_kill":                 return await handleTradingKill(args);
+        case "trading_report":               return await handleTradingReport(args);
 
         // ---------- Google Calendar (v8.0.0) ----------
         case "calendar_list_events":   return await handleCalendarListEvents(args);

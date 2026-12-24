@@ -1,0 +1,43 @@
+{
+ "version": "13.80.0",
+ "previous": "13.79.0",
+ "request": "Brian, Thu 2026-12-24 14:47, with WORK-ORDER-2026-12-23-02 revision 2 (trading account): 'Can you proceed to implement the design changes as per the attached work order?' His answers the same day: crypto at OKX Australia, share markets ASX and US, breach alert by Slack or Teams message.",
+ "scope": "Six tools through which the trading desk's owner and his assistant read it, put a decision or a rule to it, and stop it.",
+ "deploy": "After Gateway 2.463.0. No new variable, no volume script, no dependency change.",
+ "companion_release": "Gateway 2.463.0, ts-client-gateway 5.314.0",
+ "changed_files": {
+  "modified": [
+   "package-lock.json",
+   "package.json",
+   "src/server-http.js"
+  ],
+  "added": [
+   "CHANGELOG-v13.80.0.md",
+   "DELIVERY-v13.80.0.json",
+   "scripts/verify-wo-2026-12-23-02-mutations.mjs",
+   "src/tests/wo-2026-12-23-02-trading.test.js",
+   "src/tools/trading-tools.js"
+  ],
+  "removed": []
+ },
+ "verification": {
+  "baseline": "Connector 13.79.0: 120 files, 1999 tests, 1961 pass, 21 fail, 17 skipped (node --test per file, two at a time).",
+  "after": {
+   "files": 121,
+   "tests": 2007,
+   "pass": 1969,
+   "fail": 21,
+   "skipped": 17
+  },
+  "executed_delta": "+8, all in the new src/tests/wo-2026-12-23-02-trading.test.js. Every other file ran the same count.",
+  "net_new_failures": "None; the 21 of the baseline are carried, the same by name.",
+  "mutations": {
+   "scripts/verify-wo-2026-12-23-02-mutations.mjs": "11 of 11 red",
+   "scripts/verify-wo-2026-12-24-04-mutations.mjs": "12 of 12 red",
+   "scripts/verify-wo-2026-12-24-02-mutations.mjs": "39 of 39 red",
+   "scripts/verify-wo-2026-12-23-01-mutations.mjs": "45 of 45 red"
+  },
+  "both_services": "server.js of 2.463.0 and src/server-http.js of 13.80.0 were started against each other with a stand-in for OKX. The owner set an envelope and limits, added a pair and moved to paper money; an unexplained coin blocked buying until it was explained; one order was placed though it was asked for twice; it filled, and a resting stop was placed for exactly what was held; another user was refused; the kill switch refused the next order; the test alert was delivered; the lease was given up on shutdown; no credential was in either log."
+ },
+ "queued": []
+}

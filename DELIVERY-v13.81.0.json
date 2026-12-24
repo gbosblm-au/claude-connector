@@ -1,0 +1,40 @@
+{
+ "version": "13.81.0",
+ "previous": "13.80.0",
+ "request": "Brian, Thu 2026-12-24 18:18: 'Yes please fix the connector fault and also check for any pre-existing functional or security faults that need to be resolved'. This release is the first half of it, the fault, on its own",
+ "scope": "The five web framework packages whose published faults let one request stop the service, moved to releases without them.",
+ "deploy": "npm ci, as the Dockerfile does. No new variable, no volume script",
+ "companion_release": "None needed. Gateway 2.464.0 has the same fix for the gateway",
+ "changed_files": {
+  "modified": [
+   "package-lock.json",
+   "package.json"
+  ],
+  "added": [
+   "CHANGELOG-v13.81.0.md",
+   "DELIVERY-v13.81.0.json",
+   "src/tests/dependency-advisories.test.js"
+  ],
+  "removed": []
+ },
+ "verification": {
+  "baseline": "Connector 13.80.0: 121 files, 2007 tests, 1969 pass, 21 fail, 17 skipped (node --test per file, two at a time).",
+  "after": {
+   "files": 122,
+   "tests": 2013,
+   "pass": 1975,
+   "fail": 21,
+   "skipped": 17
+  },
+  "executed_delta": "+6, all in the new src/tests/dependency-advisories.test.js. Every other file ran the same count.",
+  "net_new_failures": "None; the 21 of the baseline are carried, the same by name.",
+  "shown_to_fail": "The new tests against the packages of 13.80.0: 4 of 6 fail.",
+  "real_connector": "src/server-http.js booted on each release and sent the same request to /mcp with no key: 13.80.0 answered 401 and exited with code 1; 13.81.0 answered 401 and /health still said 200."
+ },
+ "not_verified": [
+  "The deployed service: nothing was sent to it"
+ ],
+ "queued": [
+  "The rest of npm audit, and the older failing tests: the next release"
+ ]
+}
