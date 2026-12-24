@@ -18,10 +18,11 @@ import SMTPConnection from 'nodemailer/lib/smtp-connection/index.js';
 import MailComposer from 'nodemailer/lib/mail-composer/index.js';
 import { log } from '../utils/logger.js';
 import { resolveAndValidateHost } from '../utils/safeFetch.js';
-import { openCredential } from './credentials.js';
+import { openClient, openCredential } from './credentials.js';
 import { MailError, errorCode } from './errors.js';
 import { callGateway } from './gatewayClient.js';
 import { sendGmail } from './gmail.js';
+import { sendMicrosoft } from './microsoft.js';
 
 const ADDRESS = /^[^\s@<>"(),:;\\[\]]{1,64}@[a-z0-9.-]{1,253}$/i;
 
@@ -97,7 +98,9 @@ export async function dispatchSend( sendId, { call = callGateway, connect = null
     if ( ! gatesOpen( send ) ) throw new MailError( 'gate_shut' );
     const secret = openCredential( account );
     const raw = await new MailComposer( compose( send, account ) ).compile().build();
-    const sent = account.provider === 'gmail' ? await sendGmail( secret, raw, fetchImpl ) : await sendSmtp( account, secret, { to: send.to_addrs, raw, messageId: send.rfc_message_id }, connect );
+    const sent = account.provider === 'gmail' ? await sendGmail( secret, raw, fetchImpl )
+      : account.provider === 'microsoft' ? await sendMicrosoft( secret, openClient( account ), raw, send.rfc_message_id, fetchImpl )
+      : await sendSmtp( account, secret, { to: send.to_addrs, raw, messageId: send.rfc_message_id }, connect );
     outcome = { ok: true, provider_sent_id: sent.id, rfc_message_id: sent.messageId };
   } catch ( err ) { outcome = { ok: false, error_code: errorCode( err ) }; }
   log( outcome.ok ? 'info' : 'warn', `[mail] send ${ id }: ${ outcome.ok ? 'sent' : outcome.error_code }` );

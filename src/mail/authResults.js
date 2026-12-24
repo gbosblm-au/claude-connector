@@ -13,6 +13,13 @@
 import { sameOwner } from './domains.js';
 
 export const GOOGLE_AUTHSERV = 'mx.google.com';
+/**
+ * v13.78.0. Microsoft writes its header without a server name. For a Microsoft
+ * mailbox the one header without a name is Microsoft's own; when there are two,
+ * one came with the message and nothing says which, so neither is believed.
+ * The space keeps this from being a name a user could set or a server could have.
+ */
+export const MICROSOFT_AUTHSERV = 'Microsoft (unnamed)';
 
 /** Comments out of a header value, nested ones included. */
 function withoutComments( v ) {
@@ -29,7 +36,8 @@ function withoutComments( v ) {
 /** One header: who wrote it, and each method's result with its properties. */
 export function parseAuthResults( value ) {
   const parts = withoutComments( String( value ?? '' ).slice( 0, 8000 ) ).split( ';' ).map( ( p ) => p.replace( /\s+/g, ' ' ).trim() ).filter( Boolean );
-  const authserv = ( parts.shift() || '' ).split( ' ' )[ 0 ].toLowerCase();
+  // A header may start with its first result: it has no server name then.
+  const authserv = /^(?:spf|dkim|dmarc|compauth|arc)\s*=/i.test( parts[ 0 ] || '' ) ? '' : ( parts.shift() || '' ).split( ' ' )[ 0 ].toLowerCase();
   const methods = [];
   for ( const p of parts.slice( 0, 30 ) ) {
     const m = /^(spf|dkim|dmarc)\s*=\s*([a-z]+)/i.exec( p );
@@ -51,10 +59,11 @@ const hostPart = ( v ) => String( v || '' ).replace( /^.*@/, '' );
  *   pass: the visible sender's domain is vouched for by the trusted server. fail: DMARC failed, whoever says so.
  */
 export function readAuth( headers, fromDomain, trustedAuthserv ) {
-  const all = ( headers || [] ).map( parseAuthResults ).filter( ( h ) => h.authserv );
+  const all = ( headers || [] ).map( parseAuthResults ).filter( ( h ) => h.authserv || h.methods.length );
   const trusted = String( trustedAuthserv || '' ).toLowerCase();
+  const unnamed = all.filter( ( h ) => ! h.authserv );
   // The topmost header from the trusted server is its own: it writes above whatever arrived.
-  const own = trusted ? all.find( ( h ) => h.authserv === trusted ) : null;
+  const own = trustedAuthserv === MICROSOFT_AUTHSERV ? ( unnamed.length === 1 ? unnamed[ 0 ] : null ) : trusted ? all.find( ( h ) => h.authserv === trusted ) : null;
   const use = own || all[ 0 ];
   if ( ! use ) return { verified: false, authserv: null, spf: null, dkim: null, dmarc: null, pass: false, fail: false, note: 'The mail server recorded no sender checks.' };
   const best = ( name ) => { const r = use.methods.filter( ( m ) => m.method === name ).map( ( m ) => m.result ); return r.includes( 'pass' ) ? 'pass' : r[ 0 ] ?? null; };
@@ -62,9 +71,9 @@ export function readAuth( headers, fromDomain, trustedAuthserv ) {
   const aligned = use.methods.some( ( m ) => m.result === 'pass' && ( ( m.method === 'dkim' && sameOwner( hostPart( m.props[ 'header.d' ] || m.props[ 'header.i' ] ), fromDomain ) )
     || ( m.method === 'spf' && sameOwner( hostPart( m.props[ 'smtp.mailfrom' ] ), fromDomain ) ) ) );
   return {
-    verified: !! own, authserv: use.authserv.slice( 0, 253 ), spf: best( 'spf' ), dkim: best( 'dkim' ), dmarc,
+    verified: !! own, authserv: use.authserv.slice( 0, 253 ) || null, spf: best( 'spf' ), dkim: best( 'dkim' ), dmarc,
     pass: !! own && ( dmarc === 'pass' || ( dmarc !== 'fail' && aligned ) ),
     fail: dmarc === 'fail',
-    note: own ? 'Checked by your mail provider.' : `Reported by ${ use.authserv.slice( 0, 120 ) }, which is not set as this mailbox's own server.`,
+    note: own ? 'Checked by your mail provider.' : ! use.authserv ? 'Reported by a server that did not give its name.' : `Reported by ${ use.authserv.slice( 0, 120 ) }, which is not set as this mailbox's own server.`,
   };
 }

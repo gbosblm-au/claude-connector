@@ -1,0 +1,50 @@
+{
+ "version": "13.78.0",
+ "previous": "13.77.0",
+ "request": "Brian, Thu 2026-12-24 06:53: '1. please proceed with adding microsoft sign-in. 2. Xinference should be used in place of deepseek if Xinference is selected in the admin panel for the tenant (currently all selected ) . Can you diagnose which call are going through DeepSeek direct instead of Xinference and correct the architecture so they follow the assigned model?'",
+ "scope": "A user's Outlook.com or Microsoft 365 mailbox is read, and one confirmed message sent from it, through Microsoft Graph. The connector makes no model call, so the first half of the request changes nothing here.",
+ "deploy": "First, before Gateway 2.461.0. No new variable, no volume script, no dependency change.",
+ "companion_release": "Gateway 2.461.0, ts-client-gateway 5.312.0",
+ "changed_files": {
+  "modified": [
+   "package-lock.json",
+   "package.json",
+   "scripts/verify-wo-2026-12-23-01-mutations.mjs",
+   "src/mail/authResults.js",
+   "src/mail/credentials.js",
+   "src/mail/dispatch.js",
+   "src/mail/errors.js",
+   "src/mail/poller.js",
+   "src/tests/wo-2026-12-23-01-mail.test.js"
+  ],
+  "added": [
+   "CHANGELOG-v13.78.0.md",
+   "DELIVERY-v13.78.0.json",
+   "scripts/verify-wo-2026-12-24-02-mutations.mjs",
+   "src/mail/microsoft.js",
+   "src/tests/wo-2026-12-24-02-microsoft.test.js"
+  ],
+  "removed": []
+ },
+ "verification": {
+  "baseline": "Connector 13.77.0: 118 files, 1984 tests, 1946 pass, 21 fail, 17 skipped (node --test per file, two at a time).",
+  "after": {
+   "files": 119,
+   "tests": 1995,
+   "pass": 1957,
+   "fail": 21,
+   "skipped": 17
+  },
+  "executed_delta": "+11, all in the new src/tests/wo-2026-12-24-02-microsoft.test.js. Every other file ran the same count.",
+  "net_new_failures": "none; the 21 of the baseline are carried, the same by name",
+  "mutations": {
+   "scripts/verify-wo-2026-12-24-02-mutations.mjs": "39 of 39 red",
+   "scripts/verify-wo-2026-12-23-01-mutations.mjs": "45 of 45 red"
+  },
+  "both_services": "server.js of 2.461.0 and src/server-http.js of 13.78.0 were started against each other, with stand-ins for Microsoft and for the two model hosts. A client-role user connected an Outlook mailbox through the routes; at the next minute the connector read it and its message arrived judged. Suggested prompts for a tenant set to Xinference went to cloud.xinference.co and the request record names the tenant.",
+  "not_verified": [
+   "A real Microsoft account, personal or work: this machine reaches none. The stand-ins answer as Microsoft's documentation describes"
+  ]
+ },
+ "queued": []
+}

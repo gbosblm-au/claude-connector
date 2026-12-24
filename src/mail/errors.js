@@ -1,13 +1,13 @@
 // src/mail/errors.js  (claude-connector v13.76.0, WORK-ORDER-2026-12-23-01 section 10)
 // ---------------------------------------------------------------------------
 // Why a poll or a send failed, as one word the gateway stores and shows. The
-// first five need the user rather than time; the gateway's lib/mail/health.js
+// AUTH_ERROR_CODES need a person rather than time; the gateway's lib/mail/health.js
 // AUTH_ERRORS turns them into "mail has stopped". A server's own message is
 // never used as the code or passed on: it can hold a user name.
 // ---------------------------------------------------------------------------
 
-/** The errors only the user can clear. The gateway's AUTH_ERRORS is the same list. */
-export const AUTH_ERROR_CODES = Object.freeze( [ 'auth_failed', 'token_revoked', 'credential_unreadable', 'credential_mismatch', 'scope_missing' ] );
+/** The errors only a person can clear: the user, or for app_refused the operator (v13.78.0). The gateway's AUTH_ERRORS is the same list. */
+export const AUTH_ERROR_CODES = Object.freeze( [ 'auth_failed', 'token_revoked', 'credential_unreadable', 'credential_mismatch', 'scope_missing', 'app_refused' ] );
 
 export class MailError extends Error {
   /** @param {string} code  @param {string} [message] */

@@ -14,28 +14,47 @@
 
 import cron from 'node-cron';
 import { log } from '../utils/logger.js';
-import { mailSwitchedOff, openCredential } from './credentials.js';
+import { mailSwitchedOff, openClient, openCredential, resealCredential } from './credentials.js';
 import { dispatchSend } from './dispatch.js';
 import { domainOf } from './domains.js';
 import { MailError, errorCode } from './errors.js';
 import { gatewayReady, mustCall } from './gatewayClient.js';
-import { pollGmail } from './gmail.js';
+import { moveGmail, pollGmail } from './gmail.js';
 import { pollImap } from './imap.js';
 import { forIngest } from './message.js';
-import { GOOGLE_AUTHSERV } from './authResults.js';
+import { pollMicrosoft } from './microsoft.js';
+import { GOOGLE_AUTHSERV, MICROSOFT_AUTHSERV } from './authResults.js';
 import { CLASSIFIER_VERSION, classify } from './tier0.js';
 
 /** A poll that takes longer than this is given up; the gateway's lease is ten minutes. */
 export const POLL_TIMEOUT_MS = 8 * 60_000;
 
-/** The server whose sender checks count for this account: the user's setting, or Google's for a Google mailbox. */
+/** The server whose sender checks count for this account: the user's setting, or the provider's own for a Google or Microsoft mailbox. */
 export function trustedAuthserv( account ) {
   if ( account.provider === 'gmail' || /^imap\.(?:gmail|googlemail)\.com$/i.test( account.host || '' ) ) return GOOGLE_AUTHSERV;
+  if ( account.provider === 'microsoft' ) return MICROSOFT_AUTHSERV;
   return account.rules?.trusted_authserv || null;
 }
 
+/**
+ * v13.79.0: put held mail in Gmail's Spam folder, and released mail back, for
+ * an account whose user turned that on. After the read, so what was just judged
+ * goes too, and apart from it: a move that fails is not a mailbox that cannot
+ * be read.
+ */
+async function moveHeld( account, secret, { call, fetchImpl } ) {
+  if ( account.provider !== 'gmail' || account.can_move !== true ) return;
+  try {
+    const { moves } = await call( `/accounts/${ account.id }/moves/due`, {} );
+    if ( ! moves.length ) return;
+    const results = await moveGmail( secret, moves, { fetchImpl } );
+    if ( results.length ) await call( `/accounts/${ account.id }/moves/result`, { results } );
+    log( 'info', `[mail] account ${ account.id }: ${ results.filter( ( r ) => r.ok ).length } of ${ moves.length } moves between the inbox and Spam made` );
+  } catch ( err ) { log( 'warn', `[mail] account ${ account.id }: held mail was not moved (${ errorCode( err ) })` ); }
+}
+
 /** Read one account, hand each message to the gateway with its Tier 0 result, and report how it went. */
-export async function pollAccount( account, { call = mustCall, readers = { imap: pollImap, gmail: pollGmail }, readerOpts = {} } = {} ) {
+export async function pollAccount( account, { call = mustCall, readers = { imap: pollImap, gmail: pollGmail, microsoft: pollMicrosoft }, readerOpts = {} } = {} ) {
   const counts = { stored: 0, duplicate: 0 };
   const allow = ( account.contacts || [] ).filter( ( c ) => c.trust === 'allow' );
   const wanted = account.rules?.scope?.allowlist_only
@@ -51,20 +70,24 @@ export async function pollAccount( account, { call = mustCall, readers = { imap:
     counts[ r.stored ? 'stored' : 'duplicate' ]++;
   };
   let timer;
+  // Microsoft's newer sign-in goes back with the result, whichever way the poll ended.
+  let renewed = {};
   try {
     const reader = readers[ account.provider ];
     if ( ! reader ) throw new MailError( 'unknown_provider' );
     const secret = openCredential( account );
+    const forMicrosoft = account.provider !== 'microsoft' ? {} : { client: openClient( account ), onRenewed: ( token ) => { renewed = { credential: { was: account.credential_ref, now: resealCredential( account, token ) } }; } };
     const late = new Promise( ( _, reject ) => { timer = setTimeout( () => reject( new MailError( 'poll_timeout' ) ), POLL_TIMEOUT_MS ); } );
-    const r = await Promise.race( [ reader( account, secret, { onMessage, wanted, ...readerOpts } ), late ] );
-    await call( `/accounts/${ account.id }/poll-result`, { ok: true, cursor: r.cursor } );
+    const r = await Promise.race( [ reader( account, secret, { onMessage, wanted, ...forMicrosoft, ...readerOpts } ), late ] );
+    await call( `/accounts/${ account.id }/poll-result`, { ok: true, cursor: r.cursor, ...renewed } );
+    await moveHeld( account, secret, { call, fetchImpl: readerOpts.fetchImpl } );
     if ( counts.stored || r.more ) log( 'info', `[mail] account ${ account.id }: ${ counts.stored } new, ${ counts.duplicate } already held, ${ r.skipped } out of scope${ r.more ? ', more waiting' : '' }` );
     return { ok: true, ...counts, skipped: r.skipped, more: r.more };
   } catch ( err ) {
     const code = errorCode( err );
     // The code only: a mail server's own words can hold a user name.
     log( 'warn', `[mail] account ${ account.id }: not read (${ code })` );
-    await call( `/accounts/${ account.id }/poll-result`, { ok: false, error_code: code } ).catch( ( e ) => log( 'warn', `[mail] account ${ account.id }: the failure could not be reported (${ errorCode( e ) })` ) );
+    await call( `/accounts/${ account.id }/poll-result`, { ok: false, error_code: code, ...renewed } ).catch( ( e ) => log( 'warn', `[mail] account ${ account.id }: the failure could not be reported (${ errorCode( e ) })` ) );
     return { ok: false, error: code, ...counts };
   } finally { clearTimeout( timer ); }
 }

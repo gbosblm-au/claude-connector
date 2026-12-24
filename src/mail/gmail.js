@@ -8,9 +8,11 @@
 // history for a limited time and answers 404 past it; the reader then takes
 // the last few days again, and the gateway drops what it already has.
 //
-// Four calls are made and no other: read the profile, list what changed, read
-// a message, send a confirmed one. Nothing modifies, moves or deletes, and an
-// attachment is never asked for.
+// Five calls are made and no other: read the profile, list what changed, read
+// a message, send a confirmed one and, since v13.79.0, move one message between
+// the inbox and Spam. The last is made only for a mailbox whose user turned it
+// on and whom Google asked, only for messages the gateway names, and can set no
+// other label. Nothing deletes, and an attachment is never asked for.
 // ---------------------------------------------------------------------------
 
 import { MailError, errorCode } from './errors.js';
@@ -141,6 +143,40 @@ export async function pollGmail( account, secret, { onMessage, wanted = null, no
   }
   const left = queue.slice( taken );
   return { cursor: { history_id: String( profile.historyId ), pending: left.slice( 0, 2000 ) }, read, skipped, more: left.length > 0 };
+}
+
+/** The two moves there are, and every label either can touch. */
+const MOVES = Object.freeze( { spam: { addLabelIds: [ 'SPAM' ], removeLabelIds: [ 'INBOX' ] }, inbox: { addLabelIds: [ 'INBOX' ], removeLabelIds: [ 'SPAM' ] } } );
+
+/**
+ * Make the gateway's moves in one mailbox. Each message is looked at first: one
+ * the user has deleted is left where it is, and one already in place is not
+ * touched. What is not in the answer was not tried, and is given again next time.
+ *
+ * @param {Array<{ message_id: number, provider_message_id: string, to: 'spam'|'inbox' }>} moves
+ * @returns {Promise<Array<{ message_id: number, to: string, ok: boolean, moved?: boolean }>>}
+ */
+export async function moveGmail( secret, moves, { fetchImpl = fetch, forMs = 2 * 60_000 } = {} ) {
+  const stopAt = Date.now() + forMs;
+  const token = await accessToken( secret, fetchImpl );
+  const results = [];
+  for ( const { message_id, provider_message_id, to } of moves ) {
+    if ( Date.now() > stopAt ) break;
+    if ( ! Object.hasOwn( MOVES, to ) || typeof provider_message_id !== 'string' || ! provider_message_id ) continue;
+    const at = `/messages/${ encodeURIComponent( provider_message_id ) }`;
+    try {
+      const labels = ( await api( token, `${ at }?format=minimal`, { fetchImpl } ) )?.labelIds;
+      if ( ! labels || labels.includes( 'TRASH' ) ) { results.push( { message_id, to, ok: true, moved: false } ); continue; }
+      const there = labels.includes( 'SPAM' ) === ( to === 'spam' );
+      const done = there || await api( token, `${ at }/modify`, { fetchImpl, method: 'POST', body: MOVES[ to ] } );
+      results.push( { message_id, to, ok: true, moved: !! done } );
+    } catch ( err ) {
+      // A refusal of this one message is counted against it. Anything wider ends the round and counts against nothing.
+      if ( ! [ 'provider_error', 'scope_missing' ].includes( err.code ) ) break;
+      results.push( { message_id, to, ok: false } );
+    }
+  }
+  return results;
 }
 
 /** Send one finished message. Returns Google's id for it and the Message-ID it went out with. */

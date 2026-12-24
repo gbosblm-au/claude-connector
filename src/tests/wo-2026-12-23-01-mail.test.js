@@ -496,16 +496,25 @@ test( 'a call that names no user is refused, and no tool can say whose mail or w
 /** Source without its comments, so a comment cannot satisfy or break a check. */
 const code = ( path ) => readFileSync( `${ SRC }${ path }`, 'utf8' ).replace( /\/\*[\s\S]*?\*\//g, '' ).replace( /(^|[\s;{])\/\/.*$/gm, '$1' );
 
-test( 'A3: the mail code holds no call that changes a mailbox, and the only addresses it can call are its own list', () => {
+test( 'A3: the mail code holds one call that changes a mailbox, between the inbox and Spam, and the only addresses it can call are its own list', () => {
   const files = readdirSync( `${ SRC }mail` ).map( ( f ) => `mail/${ f }` ).concat( 'tools/mail-tools.js' );
   assert.ok( files.length >= 13 );
   const all = files.map( code ).join( '\n' );
   assert.doesNotMatch( all, /\.(?:messageDelete|messageMove|messageCopy|messageFlags\w+|setFlagColor|append|mailbox(?:Create|Rename|Delete|Subscribe|Unsubscribe))\s*\(/ );
-  assert.doesNotMatch( all, /\/(?:trash|untrash|modify|batchDelete|batchModify|attachments|drafts)\b/ );
+  // v13.78.0: Microsoft is asked for a list of attachments, by name, type and size and nothing else.
+  const listed = "/attachments?$select=name,contentType,size`";
+  assert.equal( all.split( listed ).length, 2 );
+  // v13.79.0, asked for by the owner on 2026-12-24: held mail may be moved to Gmail's Spam folder and back. One call, and two labels.
+  const move = 'await api( token, `${ at }/modify`, { fetchImpl, method: \'POST\', body: MOVES[ to ] } )';
+  assert.equal( code( 'mail/gmail.js' ).split( move ).length, 2 );
+  assert.deepEqual( [ ...new Set( all.match( /(?:add|remove)LabelIds: [^}]*?\]/g ) ) ].sort(), [ "addLabelIds: [ 'INBOX' ]", "addLabelIds: [ 'SPAM' ]", "removeLabelIds: [ 'INBOX' ]", "removeLabelIds: [ 'SPAM' ]" ] );
+  assert.deepEqual( files.filter( ( f ) => /\bmoveGmail\b/.test( code( f ) ) ), [ 'mail/gmail.js', 'mail/poller.js' ], 'the poll job makes it, and no tool can' );
+  assert.doesNotMatch( all.replace( listed, '' ).replace( move, '' ), /\/(?:trash|untrash|modify|batchDelete|batchModify|attachments|drafts|move|copy|forward|reply|createReply)\b/ );
+  assert.doesNotMatch( all, /method: '(?:PATCH|PUT|DELETE)'/ );
   assert.doesNotMatch( all, /safeFetch\s*\(|webFetch|utils\/email\.js|child_process|\.sendMail\s*\(/ );
-  assert.deepEqual( [ ...new Set( all.match( /https?:\/\/[a-z0-9.-]+/g ) ) ].sort(), [ 'https://gmail.googleapis.com', 'https://oauth2.googleapis.com' ] );
+  assert.deepEqual( [ ...new Set( all.match( /https?:\/\/[a-z0-9.-]+/g ) ) ].sort(), [ 'https://gmail.googleapis.com', 'https://graph.microsoft.com', 'https://login.microsoftonline.com', 'https://oauth2.googleapis.com' ] );
   // Sending is in one place, and one route and one job reach it.
-  assert.deepEqual( files.filter( ( f ) => /\b(?:sendGmail|SMTPConnection)\b/.test( code( f ) ) ), [ 'mail/dispatch.js', 'mail/gmail.js' ] );
+  assert.deepEqual( files.filter( ( f ) => /\b(?:sendGmail|sendMicrosoft|SMTPConnection)\b/.test( code( f ) ) ), [ 'mail/dispatch.js', 'mail/gmail.js', 'mail/microsoft.js' ] );
   assert.deepEqual( files.filter( ( f ) => /\bdispatchSend\b/.test( code( f ) ) ), [ 'mail/dispatch.js', 'mail/poller.js' ] );
   assert.equal( ( code( 'mail/imap.js' ).match( /mailboxOpen\(/g ) || [] ).length, ( code( 'mail/imap.js' ).match( /mailboxOpen\([^)]*readOnly: true/g ) || [] ).length );
   // S8: a credential is opened by the poll job and the dispatcher, and the tools cannot reach one.

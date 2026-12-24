@@ -58,7 +58,7 @@ const MUTATIONS = [
   m( 'READ', 'what did not fit is lost', 'the first poll takes the last few days', 'mail/imap.js', 'known ? uids.slice( 0, left )', 'known ? uids.slice( -left )' ),
   m( 'READ', 'a message out of scope is downloaded', 'an allow-list scope bound', 'mail/imap.js', 'if ( wanted && ! wanted( from ) ) skipped++;', 'if ( false ) skipped++;' ),
   m( 'READ', 'the host is not checked', 'a private address is never dialled', 'mail/imap.js', "connect || await resolveAndValidateHost( account.host ).catch( ( err ) => { throw new MailError( errorCode( err ) ); } )", 'connect || { address: account.host }' ),
-  m( 'READ', 'a failed poll moves the cursor', 'the cursor does not move', 'mail/poller.js', '{ ok: false, error_code: code }', '{ ok: true, cursor: {} }' ),
+  m( 'READ', 'a failed poll moves the cursor', 'the cursor does not move', 'mail/poller.js', '{ ok: false, error_code: code, ...renewed }', '{ ok: true, cursor: {} }' ),
   m( 'READ', 'a mail server\'s own words are passed on', 'the poll job', 'mail/poller.js', 'const code = errorCode( err );', 'const code = err.message;' ),
   // Tier 0
   m( 'TIER0', 'anybody\'s sender check is believed', TRUST, 'mail/authResults.js', 'pass: !! own && (', 'pass: (' ),
@@ -82,5 +82,5 @@ const MUTATIONS = [
 
 const only = process.argv[ 2 ] || null;
 const code = verifyMutations( { root: ROOT, mutations: MUTATIONS, defaultTest: T, scratchPrefix: 'wo1223-cc-', only } );
-console.log( `${ MUTATIONS.length } named mutations (WORK-ORDER-2026-12-23-01, connector 13.76.0, extended in 13.77.0).` );
+console.log( `${ MUTATIONS.length } named mutations (WORK-ORDER-2026-12-23-01, connector 13.76.0, extended in 13.77.0 and 13.78.0).` );
 process.exit( code );

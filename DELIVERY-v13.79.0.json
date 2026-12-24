@@ -1,0 +1,50 @@
+{
+ "version": "13.79.0",
+ "previous": "13.78.0",
+ "request": "Brian, Thu 2026-12-24 08:46: 'Gmail should have a google sign-in option rather than set servers. Manual server settings reject sign-in'. 11:02, to 'Do you want me to add that as an optional setting, off by default?' (moving scam and spam into Gmail's Spam folder): 'YES PLEASE'",
+ "scope": "Messages the gateway names are moved between the inbox and Gmail's Spam folder, after a read, for a mailbox whose user turned that on.",
+ "deploy": "First, before Gateway 2.462.0. No new variable, no volume script, no dependency change.",
+ "companion_release": "Gateway 2.462.0, ts-client-gateway 5.313.0",
+ "changed_files": {
+  "modified": [
+   "package-lock.json",
+   "package.json",
+   "scripts/verify-wo-2026-12-24-02-mutations.mjs",
+   "src/mail/gmail.js",
+   "src/mail/poller.js",
+   "src/tests/wo-2026-12-23-01-mail.test.js"
+  ],
+  "added": [
+   "CHANGELOG-v13.79.0.md",
+   "DELIVERY-v13.79.0.json",
+   "scripts/verify-wo-2026-12-24-04-mutations.mjs",
+   "src/tests/wo-2026-12-24-04-move-spam.test.js"
+  ],
+  "removed": []
+ },
+ "verification": {
+  "baseline": "Connector 13.78.0: 119 files, 1995 tests, 1957 pass, 21 fail, 17 skipped (node --test per file, two at a time).",
+  "after": {
+   "files": 120,
+   "tests": 1999,
+   "pass": 1961,
+   "fail": 21,
+   "skipped": 17
+  },
+  "executed_delta": "+4, all in the new src/tests/wo-2026-12-24-04-move-spam.test.js. Every other file ran the same count.",
+  "net_new_failures": "none; the 21 of the baseline are carried, the same by name",
+  "mutations": {
+   "scripts/verify-wo-2026-12-24-04-mutations.mjs": "12 of 12 red",
+   "scripts/verify-wo-2026-12-24-02-mutations.mjs": "39 of 39 red, one after its test was found again by its new name",
+   "scripts/verify-wo-2026-12-23-01-mutations.mjs": "45 of 45 red"
+  },
+  "both_services": "server.js of 2.462.0 and src/server-http.js of 13.79.0 were started against each other with stand-ins for the providers: the boot log names each sign-in, what is missing and the address to register, and a mailbox was connected and read.",
+  "not_verified": [
+   "A real Google account: this machine reaches none. The stand-in answers as Google's documentation describes, and keeps each message's labels"
+  ]
+ },
+ "changed_pins": [
+  "src/tests/wo-2026-12-23-01-mail.test.js A3: the one call that changes labels is named, with the two labels it may use, and every other is still refused"
+ ],
+ "queued": []
+}
